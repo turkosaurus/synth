@@ -121,7 +121,7 @@ pub(super) const INSTRUMENT: Schema = Schema {
         // a pool of zero voices could never sound
         field(field::VOICE_COUNT, Ty::Integer, Bound::AtLeast(1.0)),
         // read by load_in, not by the instrument
-        optional(field::KEYBOARD, Ty::Table, Bound::Any),
+        optional(field::INPUT, Ty::Table, Bound::Any),
         optional(field::TUNING, Ty::Function, Bound::Any),
         optional(field::FILTER, Ty::Table, Bound::Any),
     ],
@@ -243,6 +243,12 @@ pub(super) const CONFIG_BUDGET: Schema = Schema {
     ],
 };
 
+/// A patch's `input`: the devices it plays from.
+pub(super) const INPUT: Schema = Schema {
+    what: "input",
+    fields: &[optional(field::KEYBOARD, Ty::Table, Bound::Any)],
+};
+
 pub(super) const KEYBOARD: Schema = Schema {
     what: "keyboard",
     fields: &[
@@ -251,6 +257,9 @@ pub(super) const KEYBOARD: Schema = Schema {
         field(field::STOP, Ty::Table, Bound::Any),
         // optional, so a keyboard table written before it still loads
         optional(field::SCOPE, Ty::Table, Bound::Any),
+        // at least one of them is checked by keymap
+        field(field::QUIT, Ty::Table, Bound::Any),
+        field(field::QUIT_NOW, Ty::Table, Bound::Any),
         // a zero gate would end each note on the poll after it starts
         field(field::GATE, Ty::Number, Bound::Above(0.0)),
         // zero turns autorepeat detection off
@@ -282,7 +291,7 @@ pub(super) const SEQUENCE: Schema = Schema {
         field(field::PATTERNS, Ty::Integer, Bound::AtLeast(0.0)),
         field(field::CHAIN, Ty::Integer, Bound::AtLeast(0.0)),
         field(field::LOOP, Ty::Integer, Bound::AtLeast(1.0)),
-        optional(field::KEYBOARD, Ty::Table, Bound::Any),
+        optional(field::INPUT, Ty::Table, Bound::Any),
         optional(field::TUNING, Ty::Function, Bound::Any),
         optional(field::FILTER, Ty::Table, Bound::Any),
     ],
