@@ -23,5 +23,8 @@ return synth.instrument({
 			layout = synth.input.keyboard.qwerty, -- see also: input/keyboard.lua
 			gate = 400, -- ms; note length when key release is unreported
 		}),
+		midi = synth.input.midi({
+			port = "auto", -- or text in the port's name; see also: input/midi.lua
+		}),
 	},
 })

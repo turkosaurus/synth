@@ -438,6 +438,43 @@ pub(crate) fn with_keyboard(keyboard: &str) -> anyhow::Result<Patch> {
     load_source(&source, "test", 48000)
 }
 
+/// Loads an instrument whose MIDI input is `midi`, a Lua expression.
+fn with_midi(midi: &str) -> anyhow::Result<Patch> {
+    let source = format!(
+        r#"
+        local synth = require("synth")
+        return synth.instrument({{
+            oscillator = synth.osc({{ waveforms = {{ synth.wave.triangle }} }}),
+            envelope = synth.envelope({{}}),
+            input = {{ midi = {midi} }},
+        }})
+        "#
+    );
+    load_source(&source, "test", 48000)
+}
+
+#[test]
+fn a_patch_without_midi_opens_the_first_port_with_channel_n_on_instrument_n() {
+    let patch = with_keyboard("synth.input.keyboard({})").unwrap();
+    assert_eq!(patch.midi.port, crate::spec::Port::Auto);
+    assert_eq!(patch.midi.channels, std::array::from_fn(Some));
+}
+
+#[test]
+fn midi_takes_a_port_name_and_its_own_channel_map() {
+    let patch =
+        with_midi(r#"synth.input.midi({ port = "Launchkey", channels = { [10] = 1, [2] = 3 } })"#)
+            .unwrap();
+    assert_eq!(
+        patch.midi.port,
+        crate::spec::Port::Named("Launchkey".to_string())
+    );
+    let mut channels = [None; crate::spec::CHANNELS];
+    channels[9] = Some(0);
+    channels[1] = Some(2);
+    assert_eq!(patch.midi.channels, channels);
+}
+
 #[test]
 fn a_patch_can_write_its_own_notes() {
     let patch = with_keyboard(

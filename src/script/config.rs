@@ -297,7 +297,13 @@ fn ordered(
 /// The tables under `tui` and their names, for checks and errors.
 const LATENCY: &str = "config.lua tui meter_latency";
 const FPS: &str = "config.lua tui meter_fps";
-const STAGES: [&str; 4] = [field::INPUT, field::RENDER, field::OUTPUT, field::TOTAL];
+const STAGES: [&str; 5] = [
+    field::INPUT,
+    field::MIDI,
+    field::RENDER,
+    field::OUTPUT,
+    field::TOTAL,
+];
 
 fn stage_name(stage: &str) -> String {
     format!("{LATENCY} {stage}")
@@ -367,6 +373,7 @@ fn settings(table: &mlua::Table) -> Result<Config, Error> {
             latency_floor_ms: floor as f32,
             latency_ceil_ms: ceil as f32,
             input_budget: budget(&latency, field::INPUT)?,
+            midi_budget: budget(&latency, field::MIDI)?,
             render_budget: budget(&latency, field::RENDER)?,
             output_budget: budget(&latency, field::OUTPUT)?,
             total_budget: budget(&latency, field::TOTAL)?,

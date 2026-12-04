@@ -6,7 +6,7 @@ use std::time::Instant;
 use tracing::debug;
 
 use super::fault::{Fault, Faults, Reporter, StreamKind};
-use super::render::{fill, Player, Tally};
+use super::render::{fill, Player, Rings, Tally};
 use super::timing::Recorder;
 
 /// A running output stream; audio stops when it drops. Named here so
@@ -266,8 +266,8 @@ pub fn stream(
     }
 }
 
-/// Told how many events each render pass applied.
-type Applied<'a> = dyn FnMut(u32) + 'a;
+/// Told how many events each render pass applied, by ring.
+type Applied<'a> = dyn FnMut(Rings<u32>) + 'a;
 
 /// Renders straight into an f32 device buffer in one pass.
 fn direct(out: &mut [f32], channels: usize, player: &mut Player, applied: &mut Applied) -> Tally {
@@ -301,7 +301,9 @@ where
         tally.non_finite += part.non_finite;
         tally.peak = tally.peak.max(part.peak);
         tally.output_tee_dropped += part.output_tee_dropped;
-        tally.events += part.events;
+        for (total, count) in tally.events.iter_mut().zip(part.events) {
+            *total += count;
+        }
     }
     tally
 }

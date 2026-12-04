@@ -112,6 +112,12 @@ pub enum Error {
     #[error("keyboard.layout.notes['{key}'] is {value}; must be a whole number 0 to 127")]
     NoteRange { key: String, value: f64 },
 
+    #[error("midi.channels: key {key} must be a channel, a whole number 1 to 16")]
+    MidiChannel { key: String },
+
+    #[error("midi.channels[{channel}] is {value}; must be an instrument, a whole number from 1")]
+    MidiInstrument { channel: usize, value: String },
+
     #[error("tuning must return Hz for note {note}")]
     TuningCall {
         note: u8,
@@ -326,6 +332,7 @@ fn constructor(kind: &str) -> String {
     match kind {
         // filters have one constructor per type
         "filter" => "synth.filter.lowpass({…}) or another synth.filter constructor".to_string(),
+        "keyboard" | "midi" => format!("synth.input.{kind}({{…}})"),
         other => format!("synth.{other}({{…}})"),
     }
 }

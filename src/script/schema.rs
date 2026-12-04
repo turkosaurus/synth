@@ -225,6 +225,7 @@ pub(super) const CONFIG_LATENCY: Schema = Schema {
         optional(field::FLOOR, Ty::Number, Bound::Above(0.0)),
         optional(field::CEIL, Ty::Number, Bound::Above(0.0)),
         optional(field::INPUT, Ty::Table, Bound::Any),
+        optional(field::MIDI, Ty::Table, Bound::Any),
         optional(field::RENDER, Ty::Table, Bound::Any),
         optional(field::OUTPUT, Ty::Table, Bound::Any),
         optional(field::TOTAL, Ty::Table, Bound::Any),
@@ -244,7 +245,19 @@ pub(super) const CONFIG_BUDGET: Schema = Schema {
 /// A patch's `input`: the devices it plays from.
 pub(super) const INPUT: Schema = Schema {
     what: "input",
-    fields: &[optional(field::KEYBOARD, Ty::Table, Bound::Any)],
+    fields: &[
+        optional(field::KEYBOARD, Ty::Table, Bound::Any),
+        optional(field::MIDI, Ty::Table, Bound::Any),
+    ],
+};
+
+/// Its channel map is checked entry by entry once read.
+pub(super) const MIDI: Schema = Schema {
+    what: "midi",
+    fields: &[
+        field(field::PORT, Ty::Text, Bound::Any),
+        field(field::CHANNELS, Ty::Table, Bound::Any),
+    ],
 };
 
 pub(super) const KEYBOARD: Schema = Schema {

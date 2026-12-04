@@ -11,6 +11,7 @@ mod diagnostic;
 mod filter;
 mod instrument;
 mod keymap;
+mod midi;
 mod patch;
 
 pub use config::{Budget, Config, LogConfig, StreamName, TuiConfig};
@@ -22,5 +23,6 @@ pub use instrument::{
     Event, Freqs, FreqsError, Instrument, InstrumentError, Lfo, Segment, Timeline, Wavetable,
 };
 pub(crate) use keymap::{Key, Keymap};
+pub(crate) use midi::{Midi, Port, CHANNELS};
 pub(crate) use patch::Node;
 pub use patch::{Patch, Report};

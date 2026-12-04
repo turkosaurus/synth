@@ -137,6 +137,7 @@ fn the_defaults_are_the_built_in_file() {
     assert_eq!(config.tui.latency_ceil_ms, 100.0);
     let budget = |warn, danger| Budget { warn, danger };
     assert_eq!(config.tui.input_budget, budget(1.0, 5.0));
+    assert_eq!(config.tui.midi_budget, budget(1.0, 5.0));
     assert_eq!(config.tui.render_budget, budget(5.0, 10.0));
     assert_eq!(config.tui.output_budget, budget(10.0, 20.0));
     assert_eq!(config.tui.total_budget, budget(10.0, 20.0));

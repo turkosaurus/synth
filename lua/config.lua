@@ -10,9 +10,10 @@
 ---@field floor? number ms, left end of the scale
 ---@field ceil? number ms, right end of the scale
 ---@field input? synth.ConfigBudget ms, key read until pushed
+---@field midi? synth.ConfigBudget ms, MIDI message arrived until pushed
 ---@field render? synth.ConfigBudget ms, pushed until the callback applied it
 ---@field output? synth.ConfigBudget ms, the driver's playback - callback
----@field total? synth.ConfigBudget ms, input + render + output per key
+---@field total? synth.ConfigBudget ms, input or midi + render + output per note
 
 ---@class synth.ConfigSource
 ---@field stream? string the stream the scope reads at start: "output"
@@ -64,6 +65,7 @@ local config = {
 			floor = 0.01, -- ms, left end of the scale
 			ceil = 100, -- ms, right end of the scale
 			input = { warn = 1, danger = 5 },
+			midi = { warn = 1, danger = 5 },
 			render = { warn = 5, danger = 10 },
 			output = { warn = 10, danger = 20 },
 			total = { warn = 10, danger = 20 },

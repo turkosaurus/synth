@@ -50,6 +50,7 @@ pub struct TuiConfig {
     /// The latency scale's right end, in ms.
     pub latency_ceil_ms: f32,
     pub input_budget: Budget,
+    pub midi_budget: Budget,
     pub render_budget: Budget,
     pub output_budget: Budget,
     pub total_budget: Budget,

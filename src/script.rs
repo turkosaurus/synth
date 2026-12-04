@@ -11,6 +11,7 @@ mod error;
 mod feed;
 mod filter;
 mod keymap;
+mod midi;
 mod sandbox;
 mod schema;
 pub mod starters;
@@ -35,6 +36,7 @@ const LUA_INSTRUMENT: &str = include_str!("../lua/instrument.lua");
 const LUA_SEQUENCE: &str = include_str!("../lua/sequence.lua");
 const LUA_INPUT: &str = include_str!("../lua/input.lua");
 const LUA_KEYBOARD: &str = include_str!("../lua/input/keyboard.lua");
+const LUA_MIDI: &str = include_str!("../lua/input/midi.lua");
 const LUA_FILTER: &str = include_str!("../lua/filter.lua");
 const LUA_OSC: &str = include_str!("../lua/osc.lua");
 const LUA_LFO: &str = include_str!("../lua/lfo.lua");
@@ -42,7 +44,7 @@ const LUA_ROOT: &str = include_str!("../lua/synth.lua");
 const LUA_CONSTRUCT: &str = include_str!("../lua/construct.lua");
 
 /// Every embedded module, by the name `require` finds it under.
-const MODULES: [(&str, &str); 13] = [
+const MODULES: [(&str, &str); 14] = [
     (module::CONSTRUCT, LUA_CONSTRUCT),
     (module::SLOPE, LUA_SLOPE),
     (module::WAVE, LUA_WAVE),
@@ -52,6 +54,7 @@ const MODULES: [(&str, &str); 13] = [
     (module::SEQUENCE, LUA_SEQUENCE),
     (module::INPUT, LUA_INPUT),
     (module::KEYBOARD, LUA_KEYBOARD),
+    (module::MIDI, LUA_MIDI),
     (module::FILTER, LUA_FILTER),
     (module::OSC, LUA_OSC),
     (module::LFO, LUA_LFO),
@@ -169,6 +172,7 @@ mod module {
     pub(super) const SEQUENCE: &str = "synth.sequence";
     pub(super) const INPUT: &str = "synth.input";
     pub(super) const KEYBOARD: &str = "synth.input.keyboard";
+    pub(super) const MIDI: &str = "synth.input.midi";
     pub(super) const FILTER: &str = "synth.filter";
     pub(super) const OSC: &str = "synth.osc";
     pub(super) const LFO: &str = "synth.lfo";
@@ -193,6 +197,9 @@ mod field {
     pub(super) const DEPTH_OCTAVES: &str = "depth_octaves";
     pub(super) const ENVELOPE: &str = "envelope";
     pub(super) const KEYBOARD: &str = "keyboard";
+    pub(super) const MIDI: &str = "midi";
+    pub(super) const PORT: &str = "port";
+    pub(super) const CHANNELS: &str = "channels";
     pub(super) const VOICE_COUNT: &str = "voice_count";
 
     pub(super) const ATTACK: &str = "attack";
@@ -429,27 +436,18 @@ fn load_in(
     if let Some(input) = &input {
         schema::INPUT.check(input, Some(field::INPUT))?;
     }
-    let keyboard: Option<mlua::Table> = match &input {
-        Some(input) => input.get(field::KEYBOARD)?,
-        None => None,
-    };
-    let layout: mlua::Table = match keyboard {
-        Some(table) => table,
-        // the module is itself the constructor, so the default layout is
-        // keyboard() rather than the module table
-        None => {
-            let keyboard: mlua::Table = require.call(module::KEYBOARD)?;
-            // a callable table: __call receives the module itself first
-            let call: mlua::Function = keyboard
-                .metatable()
-                .ok_or(Error::NotCallable {
-                    what: module::KEYBOARD,
-                })?
-                .get(field::CALL)?;
-            call.call((keyboard, mlua::Value::Nil))?
+    // a device the patch leaves out gets its module's defaults
+    let device = |name: &str, module: &'static str| -> Result<mlua::Table, Error> {
+        match &input {
+            Some(input) => input.get::<Option<mlua::Table>>(name)?,
+            None => None,
         }
+        .map_or_else(|| defaults(&require, module), Ok)
     };
-    let keys = keymap(&lua, &layout)?;
+    let devices = Devices {
+        keymap: keymap(&lua, &device(field::KEYBOARD, module::KEYBOARD)?)?,
+        midi: midi::midi(&lua, &device(field::MIDI, module::MIDI)?)?,
+    };
 
     // read before the instrument, which only checks that the field is allowed
     let filter: Option<filter::FilterSpec> = table.get(field::FILTER)?;
@@ -461,13 +459,13 @@ fn load_in(
     // that would otherwise outlive `lua` and borrow it past its drop
     let patch = match (instrument_specs, steps) {
         (Some(specs), Some(steps)) => {
-            sequence(&lua, &table, &specs, &steps, sample_rate, freqs, keys)
+            sequence(&lua, &table, &specs, &steps, sample_rate, freqs, devices)
         }
         _ => bare(
             lua.unpack(mlua::Value::Table(table)).map_err(Error::from)?,
             sample_rate,
             freqs,
-            keys,
+            devices,
         ),
     };
     let (filter, filter_report) = filter
@@ -484,6 +482,25 @@ fn load_in(
     };
     locate(&mut patch);
     Ok(patch)
+}
+
+/// What a patch plays from, as read from its `input`.
+struct Devices {
+    keymap: crate::spec::Keymap,
+    midi: crate::spec::Midi,
+}
+
+/// What `module`'s constructor returns when called with no options. The
+/// module is itself the constructor, so this is `module()` rather than the
+/// module table.
+fn defaults(require: &mlua::Function, module: &'static str) -> Result<mlua::Table, Error> {
+    let table: mlua::Table = require.call(module)?;
+    // a callable table: __call receives the module itself first
+    let call: mlua::Function = table
+        .metatable()
+        .ok_or(Error::NotCallable { what: module })?
+        .get(field::CALL)?;
+    Ok(call.call((table, mlua::Value::Nil))?)
 }
 
 /// Hz for every MIDI note from the patch's tuning.

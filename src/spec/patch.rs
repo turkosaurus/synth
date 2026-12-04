@@ -1,4 +1,4 @@
-use super::{Diagnostic, Filter, FilterReport, Freqs, Keymap, Severity, Timeline};
+use super::{Diagnostic, Filter, FilterReport, Freqs, Keymap, Midi, Severity, Timeline};
 
 /// A loaded file: a playable timeline plus one report per instrument in it.
 pub struct Patch {
@@ -6,6 +6,7 @@ pub struct Patch {
     /// hz for every midi note, baked from Lua so temperament stays there
     pub freqs: Freqs,
     pub(crate) keymap: Keymap,
+    pub(crate) midi: Midi,
     pub bpm: f32,
     pub(crate) division: f32,
     pub step_ms: f32,

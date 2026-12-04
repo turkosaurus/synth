@@ -15,6 +15,7 @@ Lua defines not only configuration, but provides functions to the Rust audio eng
 | [`instrument.lua`](./instrument.lua) | default instrument |
 | [`input.lua`](./input.lua) | `synth.input`: every input device, under a patch's `input` field |
 | [`input/keyboard.lua`](./input/keyboard.lua) | mapping character keyboards to MIDI |
+| [`input/midi.lua`](./input/midi.lua) | the MIDI port to play from, and the instrument each channel plays |
 | [`filter.lua`](./filter.lua) | filters for the summed output |
 | [`sequence.lua`](./sequence.lua) | sequencer blocks composed with chains |
 | [`default.lua`](./default.lua) | what plays when no file is given |

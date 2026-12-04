@@ -291,10 +291,11 @@ fn hz() -> [f32; 128] {
     hz
 }
 
+/// A live feed from `events` alone, with MIDI's ring left empty.
 fn live(instruments: Vec<Instrument>, events: rtrb::Consumer<Event>) -> Feed {
     Feed::Live {
         instruments,
-        events,
+        events: [events, rtrb::RingBuffer::new(1).1],
     }
 }
 
@@ -423,6 +424,38 @@ fn a_live_feed_drains_the_queue() {
     .unwrap();
     // release is empty in flat_instrument, so the note goes straight to Done
     assert_eq!(player.next(), 0.0);
+}
+
+#[test]
+fn live_rings_drain_keyboard_then_midi_and_count_apart() {
+    let (mut keys, keys_rx) = rtrb::RingBuffer::<Event>::new(8);
+    let (mut midi, midi_rx) = rtrb::RingBuffer::<Event>::new(8);
+    let feed = Feed::Live {
+        instruments: vec![flat_instrument()],
+        events: [keys_rx, midi_rx],
+    };
+    let mut player = Player::new(feed, freqs(), 4.0);
+    let on = Event::NoteOn {
+        instrument: 0,
+        note: 1,
+        velocity: 127,
+    };
+    let off = Event::NoteOff {
+        instrument: 0,
+        note: 1,
+    };
+
+    // MIDI's ring is read after the keyboard's, so its note-off lands last
+    keys.push(on).unwrap();
+    midi.push(on).unwrap();
+    midi.push(off).unwrap();
+    assert_eq!(player.apply_due(), [1, 2]);
+    assert_eq!(player.render(), 0.0);
+
+    keys.push(off).unwrap();
+    midi.push(on).unwrap();
+    assert_eq!(player.apply_due(), [1, 1]);
+    assert_eq!(player.render(), 0.25);
 }
 
 #[test]

@@ -90,13 +90,21 @@ fn the_latest_fault_shows_beside_its_count() {
         ..Snapshot::default()
     };
     let underrun = Fault::Stream(crate::audio::StreamKind::Underrun);
-    let line = status(&snap, Some(underrun), None, 60, &config).to_string();
+    let line = status(&snap, Some(underrun), None, 60, "midi: no port", &config).to_string();
     assert!(
         line.starts_with("errors 1 (last: underrun)  overruns 0  "),
         "{line}"
     );
-    let line = status(&snap, None, None, 60, &config).to_string();
+    let line = status(&snap, None, None, 60, "midi: no port", &config).to_string();
     assert!(line.starts_with("errors 1  overruns 0  "), "{line}");
+}
+
+#[test]
+fn the_status_line_says_which_midi_port_plays() {
+    let config = crate::script::config_defaults().tui;
+    let snap = Snapshot::default();
+    let line = status(&snap, None, None, 60, "midi: no port", &config).to_string();
+    assert!(line.ends_with("  midi: no port"), "{line}");
 }
 
 #[test]
@@ -107,7 +115,7 @@ fn tee_drops_and_input_errors_have_counts_that_warn() {
         ..Snapshot::default()
     };
     let tee = Fault::TeeDropped { frames: 3 };
-    let line = status(&snap, Some(tee), None, 60, &config);
+    let line = status(&snap, Some(tee), None, 60, "midi: no port", &config);
     let span = |name: &str| {
         line.spans
             .iter()

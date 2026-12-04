@@ -51,7 +51,7 @@ fn convert_matches_fill_across_passes() {
     assert_eq!(got, want);
     let converted: Vec<i16> = expected.iter().map(|&s| i16::from_sample(s)).collect();
     assert_eq!(out, converted);
-    assert_eq!(passes, vec![1, 0, 0]);
+    assert_eq!(passes, vec![[1, 0], [0, 0], [0, 0]]);
 }
 
 // a count, not a gauge: taking a snapshot must not reset it

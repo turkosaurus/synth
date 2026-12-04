@@ -338,13 +338,17 @@ impl Pool {
     }
 }
 
+/// One per live input, since a ring takes one producer: the keyboard's,
+/// then MIDI's.
+pub type Rings<T> = [T; 2];
+
 /// What a player plays and where its events come from. Downstream handling
 /// is identical, so the sequencer and a live input differ only here.
 pub enum Feed {
     Timeline(Timeline),
     Live {
         instruments: Vec<Instrument>,
-        events: rtrb::Consumer<Event>,
+        events: Rings<rtrb::Consumer<Event>>,
     },
 }
 
@@ -368,7 +372,7 @@ enum Source {
         events: Vec<(u64, Event)>,
         next: usize,
     },
-    Live(rtrb::Consumer<Event>),
+    Live(Rings<rtrb::Consumer<Event>>),
 }
 
 pub struct Player {
@@ -469,9 +473,11 @@ impl Player {
 
     // returns an owned event so the borrow of `source` ends before `apply`
     // needs &mut self
-    fn pull(&mut self) -> Option<Event> {
+    fn pull(&mut self, ring: usize) -> Option<Event> {
         let clock = self.clock;
         match &mut self.source {
+            // a timeline is counted as the first ring
+            Source::Timeline { .. } if ring > 0 => None,
             Source::Timeline { events, next } => {
                 let (at, event) = events.get(*next)?;
                 if *at <= clock {
@@ -481,7 +487,7 @@ impl Player {
                     None
                 }
             }
-            Source::Live(consumer) => consumer.pop().ok(),
+            Source::Live(rings) => rings[ring].pop().ok(),
         }
     }
 
@@ -543,13 +549,17 @@ impl Player {
     }
 
     /// Applies every event due now: a timeline's stamped at or before the
-    /// clock, or everything waiting in a live ring. Returns how many.
-    fn apply_due(&mut self) -> u32 {
-        let mut applied = 0;
-        // several events can land on the same sample, so drain rather than peek
-        while let Some(event) = self.pull() {
-            self.apply(event);
-            applied += 1;
+    /// clock, or everything waiting in each live ring, one ring after the
+    /// other. Returns how many from each.
+    fn apply_due(&mut self) -> Rings<u32> {
+        let mut applied = Rings::default();
+        for (ring, count) in applied.iter_mut().enumerate() {
+            // several events can land on the same sample, so drain rather
+            // than peek
+            while let Some(event) = self.pull(ring) {
+                self.apply(event);
+                *count += 1;
+            }
         }
         applied
     }
@@ -613,8 +623,8 @@ pub(super) struct Tally {
     pub peak: f32,
     /// frames the output tee had no room for
     pub output_tee_dropped: u64,
-    /// events applied
-    pub events: u32,
+    /// events applied, by ring
+    pub events: Rings<u32>,
 }
 
 /// Full scale. A sample beyond this cannot be represented, so `fill`
@@ -649,7 +659,10 @@ fn render(out: &mut [f32], channels: usize, player: &mut Player) -> Tally {
     let mut tally = Tally::default();
     let mut frames = out.chunks_mut(channels);
     loop {
-        tally.events += player.apply_due();
+        let applied = player.apply_due();
+        for (total, count) in tally.events.iter_mut().zip(applied) {
+            *total += count;
+        }
         let span = usize::try_from(player.until_event()).unwrap_or(usize::MAX);
         let mut written = 0;
         for frame in frames.by_ref().take(span) {
