@@ -197,10 +197,18 @@ fn input_never_allocates_and_reports_a_full_queue() {
 
 fn never_allocates(model: Model) {
     let (tx, _events) = rtrb::RingBuffer::new(1);
-    let (stamps, _, _) = audio::timing(1, 1);
+    let ([stamps, _], _, _) = audio::timing(1, 1);
     let mut faults = Faults::new(1);
     let stats = Arc::new(Stats::default());
-    let mut input = Input::new(model, tx, stamps, Arc::clone(&stats), faults.ring());
+    let mut input = Input::new(
+        model,
+        Ring {
+            tx,
+            stamps,
+            stats: Arc::clone(&stats),
+            faults: faults.ring(),
+        },
+    );
     let release = Msg::Key(
         Stroke {
             key: Key::Char('a'),
@@ -240,4 +248,34 @@ fn the_glance_shows_what_a_key_changed() {
     assert_ne!(before, after);
     send(&mut model, key('?', false));
     assert!(model.glance().help);
+}
+
+#[test]
+fn a_midi_event_is_stamped_with_its_arrival_and_a_full_ring_drops_it() {
+    let (tx, mut events) = rtrb::RingBuffer::new(1);
+    let (stamps, mut pushed) = rtrb::RingBuffer::new(1);
+    let mut faults = Faults::new(1);
+    let stats = Arc::new(Stats::default());
+    let mut ring = Ring {
+        tx,
+        stamps,
+        stats: Arc::clone(&stats),
+        faults: faults.ring(),
+    };
+    let on = Event::NoteOn {
+        instrument: 0,
+        note: 60,
+        velocity: 90,
+    };
+    let origin = Origin::Midi { read: read() };
+    let info = allocation_counter::measure(|| {
+        ring.play(on, origin);
+        ring.play(on, origin);
+    });
+    assert_eq!(info.count_total, 0);
+    assert_eq!(events.pop(), Ok(on));
+    assert_eq!(pushed.pop().map(|stamp| stamp.origin), Ok(origin));
+    assert_eq!(stats.snapshot().dropped, 1);
+    faults.drain();
+    assert_eq!(faults.last(), Some(Fault::Dropped));
 }

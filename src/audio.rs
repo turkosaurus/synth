@@ -11,7 +11,7 @@ mod timing;
 
 pub use device::{open, stream, Error, Output, Snapshot, Stats, Stream};
 pub use fault::{Fault, Faults, Reporter, Stamped, StreamKind};
-pub use render::{output_tee, Feed, OutputTee, Player};
+pub use render::{output_tee, Feed, OutputTee, Player, Rings};
 pub use timing::{timing, Origin, Record, Recorder, Stamp};
 
 /// The callback's render step, for `benches/` only: a bench links the
@@ -36,7 +36,8 @@ pub mod bench {
         Player::new(
             Feed::Live {
                 instruments,
-                events,
+                // the keyboard's ring; MIDI's stays empty
+                events: [events, rtrb::RingBuffer::new(1).1],
             },
             freqs,
             sample_rate,

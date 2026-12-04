@@ -6,7 +6,7 @@
 | [`script`](./script) | Lua in, `spec` out |
 | [`spec`](./spec) | plain data every module shares; names nothing else in the crate |
 | [`audio`](./audio) | the realtime path: render and device |
-| [`input`](./input) | character keyboard to note events |
+| [`input`](./input) | character keyboard and MIDI to note events |
 | [`session.rs`](./session.rs) | model, msg, and cmd for a live view; wires device, patch, and ring; `source.rs`: the frame sources a view reads, and their newest samples |
 | [`view`](./view) | tui, reports, prompts |
 | [`approx.rs`](./approx.rs) | `core` stand-ins for std float functions, shared by `audio/fx` and the view's widgets |
@@ -43,4 +43,4 @@ flowchart LR
     version --> release
 ```
 
-`mlua` stays in `script`, `cpal` in `audio/device.rs`, `crossterm` in `view` and `terminal.rs`, and `spec` depends on nothing else in the crate; [`test:separation`](../mise-tasks/test/separation) checks it.
+`mlua` stays in `script`, `cpal` in `audio/device.rs`, `crossterm` in `view` and `terminal.rs`, `midir` in `input/midi.rs`, and `spec` depends on nothing else in the crate; [`test:separation`](../mise-tasks/test/separation) checks it.

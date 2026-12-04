@@ -29,7 +29,7 @@ pub(super) fn bare(
     spec: InstrumentSpec,
     sample_rate: u32,
     freqs: crate::spec::Freqs,
-    keymap: crate::spec::Keymap,
+    devices: super::Devices,
 ) -> anyhow::Result<Patch> {
     let (instrument, report) = bake_instrument(spec, sample_rate)?;
 
@@ -40,7 +40,8 @@ pub(super) fn bare(
             total_samples: 0,
         },
         freqs,
-        keymap,
+        keymap: devices.keymap,
+        midi: devices.midi,
         bpm: 0.0,
         division: 0.0,
         step_ms: 0.0,
@@ -64,7 +65,7 @@ pub(super) fn sequence(
     steps: &mlua::Table,
     sample_rate: u32,
     freqs: crate::spec::Freqs,
-    keymap: crate::spec::Keymap,
+    devices: super::Devices,
 ) -> anyhow::Result<Patch> {
     super::schema::SEQUENCE.check(table, None)?;
     for (i, step) in steps.sequence_values::<mlua::Table>().enumerate() {
@@ -182,7 +183,8 @@ pub(super) fn sequence(
             total_samples,
         },
         freqs,
-        keymap,
+        keymap: devices.keymap,
+        midi: devices.midi,
         bpm: bpm as f32,
         division: division as f32,
         step_ms: (step_len * 1000.0 / sample_rate as f64) as f32,

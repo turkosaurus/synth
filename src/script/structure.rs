@@ -47,7 +47,9 @@ fn expected(parent: &str, key: &str) -> Option<Expect> {
         ("instrument", "oscillator") => Expect::One("osc"),
         ("osc", "position_mod") => Expect::One("lfo"),
         ("filter", "cutoff_mod") => Expect::One("lfo"),
-        ("instrument" | "sequence", "input") => Expect::Fields(&[("keyboard", "keyboard")]),
+        ("instrument" | "sequence", "input") => {
+            Expect::Fields(&[("keyboard", "keyboard"), ("midi", "midi")])
+        }
         ("instrument" | "sequence", "filter") => Expect::One("filter"),
         ("sequence", "instruments") => Expect::MapOf("instrument"),
         _ => return None,

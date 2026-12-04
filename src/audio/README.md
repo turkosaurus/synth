@@ -9,8 +9,9 @@
 
 ```mermaid
 sequenceDiagram
-    box ui thread
+    box input threads
         participant keyboard as input::keyboard
+        participant midi as input::midi
         participant tx as rtrb::Producer
     end
     box audio callback
@@ -21,10 +22,11 @@ sequenceDiagram
         participant device as device::stream<br/>cpal
     end
 
-    note over tx,rx: one ring, split by session.rs
+    note over tx,rx: one ring per input, split by session.rs
     device->>player: fill buffer
     alt live
         keyboard->>tx: Event
+        midi->>tx: Event, on its own ring
         tx-->>rx: lock-free push
         rx->>player: Event
     else sequenced

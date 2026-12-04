@@ -64,12 +64,14 @@ impl<T: Copy + Ord> Window<T> {
 pub(crate) struct Latency {
     /// key read until its event is pushed
     pub(crate) input: Window<Duration>,
+    /// MIDI message arrived until its event is pushed
+    pub(crate) midi: Window<Duration>,
     /// pushed until the callback applied it
     pub(crate) render: Window<Duration>,
     /// `playback - callback`, as the driver reports it
     pub(crate) output: Window<Duration>,
-    /// per key: input, render, and the output of the callback that
-    /// applied it
+    /// per key or MIDI message: its input stage, render, and the output of
+    /// the callback that applied it
     pub(crate) total: Window<Duration>,
     /// draws in the last second, which no key waits on
     pub(crate) view: Rate,
@@ -80,6 +82,7 @@ impl Latency {
     pub(crate) fn new(span: Duration) -> Self {
         Self {
             input: Window::new(span),
+            midi: Window::new(span),
             render: Window::new(span),
             output: Window::new(span),
             total: Window::new(span),
@@ -99,6 +102,15 @@ impl Latency {
                 self.render.push(at, wait);
                 self.total.push(at, input + wait + output);
             }
+            Record::Midi {
+                input,
+                wait,
+                output,
+            } => {
+                self.midi.push(at, input);
+                self.render.push(at, wait);
+                self.total.push(at, input + wait + output);
+            }
             Record::Output(latency) => self.output.push(at, latency),
         }
     }
@@ -107,6 +119,7 @@ impl Latency {
     pub(crate) fn prune(&mut self, now: Instant) {
         for window in [
             &mut self.input,
+            &mut self.midi,
             &mut self.render,
             &mut self.output,
             &mut self.total,

@@ -1,3 +1,3 @@
--- expect: input: unknown field `midi`; expected one of keyboard
+-- expect: input: unknown field `pedal`; expected one of keyboard, midi
 local synth = require("synth")
-return synth.instrument({ input = { midi = {} } })
+return synth.instrument({ input = { pedal = {} } })

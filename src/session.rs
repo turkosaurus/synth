@@ -16,6 +16,7 @@ use std::time::Instant;
 
 use crate::audio::{self, Fault, Faults, Feed, Origin, Player, Record, Reporter, Stamp, Stats};
 use crate::input::keyboard::{Gating, Keyboard, Kind, Outcome, Stroke, PITCHES};
+use crate::input::midi;
 use crate::script;
 use crate::spec::{Config, Event, Key, StreamName};
 
@@ -141,37 +142,58 @@ pub(crate) struct Glance {
     pub(crate) scope: Selection,
 }
 
-/// The model and the ring producers: everything a message touches.
-///
-/// `Send` and apart from the stream, so whichever thread reads input owns it
-/// and pushes each event the moment it is read. Its scratch is allocated
-/// here, so that thread never allocates.
-pub(crate) struct Input {
-    model: Model,
+/// One input's end of the rings into the audio callback, owned by the
+/// thread that reads that input.
+pub(crate) struct Ring {
     /// The ring's producer; the consumer lives in the audio callback.
     tx: rtrb::Producer<Event>,
     /// One stamp per event in `tx`, pushed just before it.
     stamps: rtrb::Producer<Stamp>,
     stats: Arc<Stats>,
     faults: Reporter,
+}
+
+impl Ring {
+    // the queue is bounded; a full queue means the audio thread has
+    // stalled, and dropping an event is better than blocking input
+    fn play(&mut self, event: Event, origin: Origin) {
+        // checked together, so a stamp is never left without its event;
+        // nothing else pushes, so room cannot shrink after
+        if self.stamps.slots() == 0 || self.tx.slots() == 0 {
+            self.dropped();
+            return;
+        }
+        let pushed = Instant::now();
+        // the stamp goes first, so the callback never pops an event whose
+        // stamp is not there yet
+        if self.stamps.push(Stamp { pushed, origin }).is_err() || self.tx.push(event).is_err() {
+            self.dropped();
+        }
+    }
+
+    fn dropped(&mut self) {
+        self.stats.record_dropped();
+        self.faults.push(Fault::Dropped);
+    }
+}
+
+/// The model and the keyboard's ring: everything a message touches.
+///
+/// `Send` and apart from the stream, so whichever thread reads input owns it
+/// and pushes each event the moment it is read. Its scratch is allocated
+/// here, so that thread never allocates.
+pub(crate) struct Input {
+    model: Model,
+    ring: Ring,
     events: Vec<Event>,
     cmds: Vec<Cmd>,
 }
 
 impl Input {
-    fn new(
-        model: Model,
-        tx: rtrb::Producer<Event>,
-        stamps: rtrb::Producer<Stamp>,
-        stats: Arc<Stats>,
-        faults: Reporter,
-    ) -> Self {
+    fn new(model: Model, ring: Ring) -> Self {
         Self {
             model,
-            tx,
-            stamps,
-            stats,
-            faults,
+            ring,
             events: Vec::with_capacity(EVENTS),
             cmds: Vec::with_capacity(EVENTS),
         }
@@ -196,36 +218,14 @@ impl Input {
     /// Count a failed read of input, which ends the session, and report
     /// its kind to the view.
     pub(crate) fn read_failed(&mut self, kind: std::io::ErrorKind) {
-        self.stats.record_input_error();
-        self.faults.push(Fault::Input(kind));
+        self.ring.stats.record_input_error();
+        self.ring.faults.push(Fault::Input(kind));
     }
 
     fn run(&mut self, cmd: Cmd) {
         match cmd {
-            // the queue is bounded; a full queue means the audio thread has
-            // stalled, and dropping an event is better than blocking input
-            Cmd::Play(event, origin) => {
-                // checked together, so a stamp is never left without its
-                // event; nothing else pushes, so room cannot shrink after
-                if self.stamps.slots() == 0 || self.tx.slots() == 0 {
-                    self.dropped();
-                    return;
-                }
-                let pushed = Instant::now();
-                // the stamp goes first, so the callback never pops an
-                // event whose stamp is not there yet
-                if self.stamps.push(Stamp { pushed, origin }).is_err()
-                    || self.tx.push(event).is_err()
-                {
-                    self.dropped();
-                }
-            }
+            Cmd::Play(event, origin) => self.ring.play(event, origin),
         }
-    }
-
-    fn dropped(&mut self) {
-        self.stats.record_dropped();
-        self.faults.push(Fault::Dropped);
     }
 }
 
@@ -234,13 +234,15 @@ impl Input {
     /// An input over `model` whose rings nothing reads.
     pub(crate) fn detached(model: Model) -> Self {
         let (tx, _) = rtrb::RingBuffer::new(16);
-        let (stamps, _, _) = audio::timing(16, 1);
+        let ([stamps, _], _, _) = audio::timing(16, 1);
         Self::new(
             model,
-            tx,
-            stamps,
-            Arc::new(Stats::default()),
-            Faults::new(1).ring(),
+            Ring {
+                tx,
+                stamps,
+                stats: Arc::new(Stats::default()),
+                faults: Faults::new(1).ring(),
+            },
         )
     }
 }
@@ -278,6 +280,9 @@ pub struct Session {
     faults: Faults,
     /// The frames a view can read, off the audio thread.
     sources: Sources,
+    pub(crate) midi: midi::Status,
+    /// Kept only so the port stays open until the session drops.
+    _midi: Option<midi::Connection>,
     /// Kept only so the stream plays until the session drops.
     _stream: audio::Stream,
 }
@@ -297,15 +302,17 @@ impl Session {
         // 128 f32 copied once at startup.
         let freqs = patch.freqs.clone();
 
-        // the producer stays here; the consumer moves into the audio callback
-        let (tx, rx) = rtrb::RingBuffer::<Event>::new(config.queue);
+        // the producers stay here; the consumers move into the audio callback
+        let (keys_tx, keys_rx) = rtrb::RingBuffer::<Event>::new(config.queue);
+        let (midi_tx, midi_rx) = rtrb::RingBuffer::<Event>::new(config.queue);
+        let instruments = patch.timeline.instruments.len();
         let sample_rate = output.sample_rate as f32;
         let tee_frames = (sample_rate * config.tui.source_tee.as_secs_f32()).ceil() as usize;
         let (tee_tx, output_tee) = audio::output_tee(tee_frames.max(1), output.channels);
         let player = Player::new(
             Feed::Live {
                 instruments: patch.timeline.instruments,
-                events: rx,
+                events: [keys_rx, midi_rx],
             },
             patch.freqs,
             sample_rate,
@@ -320,7 +327,8 @@ impl Session {
         let channels: Vec<usize> = streams.iter().map(Stream::channels).collect();
         let selection = selection(config, &streams)?;
 
-        let (stamps, recorder, records) = audio::timing(config.queue, config.tui.latency_records);
+        let ([keys_stamps, midi_stamps], recorder, records) =
+            audio::timing(config.queue, config.tui.latency_records);
         let stats = Arc::new(Stats::default());
         let mut faults = Faults::new(config.tui.faults);
         let stream = audio::stream(
@@ -330,6 +338,16 @@ impl Session {
             Some(recorder),
             &mut faults,
         )?;
+
+        let mut midi_ring = Ring {
+            tx: midi_tx,
+            stamps: midi_stamps,
+            stats: Arc::clone(&stats),
+            faults: faults.ring(),
+        };
+        let (midi, connection) = midi::open(&patch.midi, instruments, move |event, read| {
+            midi_ring.play(event, Origin::Midi { read });
+        });
 
         Ok(Self {
             input: Input::new(
@@ -341,10 +359,12 @@ impl Session {
                     scope: selection,
                     streams: channels,
                 },
-                tx,
-                stamps,
-                Arc::clone(&stats),
-                faults.ring(),
+                Ring {
+                    tx: keys_tx,
+                    stamps: keys_stamps,
+                    stats: Arc::clone(&stats),
+                    faults: faults.ring(),
+                },
             ),
             timing: Timing {
                 latency: Latency::new(config.tui.latency_window),
@@ -354,6 +374,8 @@ impl Session {
             stats,
             faults,
             sources: Sources::new(streams, selection),
+            midi,
+            _midi: connection,
             _stream: stream,
         })
     }
