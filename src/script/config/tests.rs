@@ -148,6 +148,174 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(user("return {}").unwrap(), resolve(None).unwrap());
 }
 
+/// The built-in `version`.
+fn built_in() -> semver::Version {
+    let lua = mlua::Lua::new();
+    version(&super::built_in(&lua).unwrap(), "test")
+        .unwrap()
+        .expect("the options list names a version")
+}
+
+#[test]
+fn versions_parse_and_order_as_semver() {
+    let parsed = |text: &str| {
+        let lua = mlua::Lua::new();
+        let table = lua.create_table().unwrap();
+        table.set(field::VERSION, text).unwrap();
+        version(&table, "test").ok().flatten()
+    };
+    let v = |text| parsed(text).unwrap_or_else(|| panic!("{text}"));
+    assert!(v("0.17.1") < v("0.18.0-beta.1"));
+    assert!(v("0.18.0-beta.1") < v("0.18.0-beta.2"));
+    assert!(v("0.18.0-beta.2") < v("0.18.0"));
+    assert!(v("0.9.0") < v("0.10.0"));
+    assert_eq!(v("1.2.3-beta.4").to_string(), "1.2.3-beta.4");
+    for bad in [
+        "",
+        "1.2",
+        "1.2.3.4",
+        "01.2.3",
+        "1.2.x",
+        "1.2.3-rc.1",
+        "1.2.3-beta",
+        "1.2.3+beef3d0",
+        "v1.2.3",
+    ] {
+        assert_eq!(parsed(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn a_file_without_a_version_is_out_of_date() {
+    assert!(outdated_in("return {}", "test").unwrap());
+}
+
+#[test]
+fn a_file_older_than_the_built_in_is_out_of_date() {
+    assert!(outdated_in("return { version = '0.0.1' }", "test").unwrap());
+}
+
+#[test]
+fn a_file_as_new_or_newer_is_current() {
+    let current = format!("return {{ version = '{}' }}", built_in());
+    assert!(!outdated_in(&current, "test").unwrap());
+    assert!(!outdated_in("return { version = '999.0.0' }", "test").unwrap());
+}
+
+#[test]
+fn a_bad_version_is_named() {
+    let error = user("return { version = '1.2' }").unwrap_err();
+    assert!(
+        matches!(&error, Error::ConfigVersion { name, version } if name == "test" && version == "1.2"),
+        "{error}"
+    );
+    let error = user("return { version = 1 }").unwrap_err();
+    assert!(
+        format!("{error:#}").contains("`version` must be a string"),
+        "{error:#}"
+    );
+}
+
+fn rebuilt(source: &str) -> String {
+    rebuild_for(source, "test", &unix(Some("/d"), None))
+        .unwrap_or_else(|e| panic!("{source}: {e:#}"))
+}
+
+#[test]
+fn an_empty_file_rebuilds_as_the_template() {
+    assert_eq!(rebuilt("return {}"), template_for(&unix(Some("/d"), None)));
+}
+
+#[test]
+fn a_rebuilt_file_loads_as_the_user_file_did() {
+    let dir = abs("/c/custom").display().to_string();
+    let custom_dir = format!("return {{ custom_dir = {dir:?} }}");
+    for source in [
+        "return { queue = 512 }",
+        "return { version = '0.0.1', buffer_frames = 128 }",
+        "return { tui = { meter_floor = -90, poll = 8.5 } }",
+        "return { tui = { meter_latency = { render = { warn = 6 }, ceil = 50 } } }",
+        "return { tui = { meter_fps = { danger = 12 } } }",
+        "return { tui = { source = { channel = 2 }, spectrum = { size = 8192 } } }",
+        "return { log = { trim_size_kb = 0 } }",
+        // needs all 17 digits to read back the same
+        "return { tui = { scope = { cycles = 1 / 3 } } }",
+        "return { custom_dir = '~/a\\nb\\t\\\\c' }",
+        "return { custom_dir = '' }",
+        custom_dir.as_str(),
+        "local floor = -48 return { tui = { meter_floor = floor, spectrum = { floor = floor * 2 } } }",
+    ] {
+        let rebuilt = rebuilt(source);
+        assert!(!outdated_in(&rebuilt, "test").unwrap(), "{rebuilt}");
+        assert_eq!(
+            user(&rebuilt).unwrap(),
+            user(source).unwrap(),
+            "{source}\n{rebuilt}"
+        );
+    }
+}
+
+#[test]
+fn a_rebuilt_file_writes_values_in_place() {
+    let rebuilt = rebuilt(
+        "-- mine\nreturn { queue = 512, tui = { meter_latency = { render = { warn = 6 } } } }",
+    );
+    assert!(!rebuilt.contains("-- mine"), "{rebuilt}");
+    assert!(
+        rebuilt.contains("\tqueue = 512, -- buffer size"),
+        "{rebuilt}"
+    );
+    assert!(
+        rebuilt.contains(
+            "\t\t\trender = { -- ms, pushed until the callback applied it\n\
+             \t\t\t\twarn = 6, -- where a reading turns yellow\n\
+             \t\t\t\t-- danger = 10, -- where it turns red\n\
+             \t\t\t},"
+        ),
+        "{rebuilt}"
+    );
+    assert!(
+        rebuilt.contains("\t-- buffer_frames = 0, -- audio callback frames"),
+        "{rebuilt}"
+    );
+    assert!(
+        rebuilt.contains(&format!("\tversion = \"{}\",", built_in())),
+        "{rebuilt}"
+    );
+}
+
+#[test]
+fn a_rebuilt_custom_dir_is_uncommented() {
+    let rebuilt = rebuilt("return { custom_dir = '~/my \"custom\"' }");
+    assert!(
+        rebuilt.contains("\tcustom_dir = \"~/my \\\"custom\\\"\", -- custom folder"),
+        "{rebuilt}"
+    );
+    assert!(!rebuilt.contains("-- custom_dir ="), "{rebuilt}");
+}
+
+#[test]
+fn the_template_loads_as_the_defaults() {
+    let template = template_for(&unix(Some("/d"), None));
+    assert_eq!(user(&template).unwrap(), resolve(None).unwrap());
+    assert!(!outdated_in(&template, "test").unwrap());
+}
+
+#[test]
+fn a_value_with_no_option_is_not_written() {
+    let lua = mlua::Lua::new();
+    let set = write::values(&lua, &lua.create_table().unwrap(), "test").unwrap();
+    assert!(set.is_empty());
+    let unknown = lua.load("return { tui = { pol = 16 } }").eval().unwrap();
+    let set = write::values(&lua, &unknown, "test").unwrap();
+    assert!(write::write(&lua, set, "\n", "test").is_err());
+}
+
+#[test]
+fn a_file_that_does_not_load_is_not_rebuilt() {
+    assert!(rebuild_for("return { queue = 8 }", "test", &unix(Some("/d"), None)).is_err());
+}
+
 #[test]
 fn a_file_changes_only_what_it_sets() {
     let config = user("return { queue = 512, tui = { meter_floor = -90 } }").unwrap();
@@ -418,4 +586,47 @@ fn a_config_that_does_not_run_is_matched_by_variant() {
         matches!(&error, Error::ReturnNotATable { what, got: "integer" } if what == "test"),
         "{error}"
     );
+}
+
+#[test]
+fn a_rebuild_keeps_the_template_line_endings() {
+    let lf = TEMPLATE.replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    let written = |eol| {
+        let lua = mlua::Lua::new();
+        let source = "return { queue = 512, custom_dir = '~/c', \
+                      tui = { meter_fps = { danger = 12 } } }";
+        let set = write::values(&lua, &table(&lua, source, "test").unwrap(), "test").unwrap();
+        write::write(&lua, set, eol, "test").unwrap()
+    };
+    let from_lf = written("\n");
+    assert!(!from_lf.contains('\r'), "{from_lf}");
+    assert!(from_lf.contains("\tqueue = 512,"), "{from_lf}");
+    assert_eq!(written("\r\n"), from_lf.replace('\n', "\r\n"));
+    for dirs in [unix(Some("/d"), None), unix(None, None)] {
+        assert_eq!(fill(&crlf, &dirs), fill(&lf, &dirs).replace('\n', "\r\n"));
+    }
+}
+
+/// `lua/config.lua` as the options list writes it.
+fn generated(eol: &str) -> String {
+    let lua = mlua::Lua::new();
+    write::write(&lua, std::collections::BTreeMap::new(), eol, "test").unwrap()
+}
+
+#[test]
+fn the_shipped_config_matches_the_options() {
+    assert!(
+        generated(newline(TEMPLATE)) == TEMPLATE,
+        "lua/config.lua differs from lua/config/options.lua; run mise run config:generate"
+    );
+}
+
+#[test]
+#[ignore = "writes lua/config.lua; run by mise run config:generate"]
+fn generate() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("lua")
+        .join("config.lua");
+    std::fs::write(&path, generated("\n")).unwrap();
 }
