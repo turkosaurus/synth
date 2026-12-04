@@ -7,7 +7,7 @@ jq = "1"
 stylua = "2"
 cargo-deny = "0.20"
 shellcheck = "0.11"
-"ubi:EmbarkStudios/cargo-about" = "0.9"
+"github:EmbarkStudios/cargo-about" = "0.9"
 # runs benches/instructions.rs under Valgrind; 
 # must match the gungraun crate's version exactly. 
 # Valgrind itself comes from the system's package manager; Linux only.
