@@ -264,7 +264,7 @@ fn run() -> anyhow::Result<ExitCode> {
             synth::terminal::require()?;
             let config = script::config()?;
             let mut session = Session::open(path.as_deref(), gating(), &config)?;
-            let notice = config.outdated.then_some(view::report::OUTDATED);
+            let notice = script::config_outdated()?.then_some(view::report::OUTDATED);
             view::tui::run(&mut session, &config.tui, notice)?;
         }
         Commands::Config { yes } => return edit_config(yes),
@@ -317,7 +317,8 @@ fn gating() -> Gating {
 
 /// Opens `config.lua` in the user's editor, writing the template first if
 /// there is no file, then checks what was saved. An out-of-date file is
-/// rebuilt from the template first if the user agrees, or `yes` is set.
+/// rebuilt from the template first if the user agrees, or `yes` is set; a
+/// file that does not load is opened as it is, and its error reported.
 fn edit_config(yes: bool) -> anyhow::Result<ExitCode> {
     let path = script::config_path()
         .context("no config directory: set XDG_CONFIG_HOME or HOME, or APPDATA on Windows")?;
@@ -327,13 +328,12 @@ fn edit_config(yes: bool) -> anyhow::Result<ExitCode> {
         }
         std::fs::write(&path, script::config_template())
             .with_context(|| format!("write {}", path.display()))?;
-    // a file that does not load is opened as it is, and its error reported
-    } else if script::config().is_ok_and(|config| config.outdated) {
+    } else if script::config_outdated().is_ok_and(|outdated| outdated) {
         println!("{}", view::report::OUTDATED);
         if yes || ask_rebuild()? {
             let source = std::fs::read_to_string(&path)
                 .with_context(|| format!("read {}", path.display()))?;
-            let rebuilt = script::config_rebuilt(&source, &path.display().to_string())?;
+            let rebuilt = script::config_rebuild(&source, &path.display().to_string())?;
             std::fs::write(&path, rebuilt).with_context(|| format!("write {}", path.display()))?;
             println!("added newer options to {}", path.display());
         }
@@ -361,12 +361,11 @@ fn ask_rebuild() -> anyhow::Result<bool> {
         println!("not a terminal, so config.lua is left as it is; pass --yes to rebuild it");
         return Ok(false);
     }
-    let rebuild = view::prompt::confirm(
+    Ok(view::prompt::confirm(
         view::prompt::REBUILD,
         &mut std::io::stdin().lock(),
         &mut std::io::stdout(),
-    )?;
-    Ok(rebuild)
+    )?)
 }
 
 /// Prints the custom folder, or creates it with a folder per kind and
@@ -493,7 +492,7 @@ fn editor(visual: Option<String>, editor: Option<String>) -> Vec<String> {
 /// Bakes a patch and reports it; fails when the patch has warnings.
 fn lint(path: &std::path::Path, rate: u32) -> anyhow::Result<ExitCode> {
     let config = script::config()?;
-    if config.outdated {
+    if script::config_outdated()? {
         eprintln!("{}", view::report::OUTDATED);
     }
     let patch = script::load(path, rate, config.custom_dir.as_deref())?;

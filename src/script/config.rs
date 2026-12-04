@@ -129,16 +129,11 @@ pub fn rebuild(source: &str, name: &str) -> Result<String, Error> {
 
 fn rebuild_for(source: &str, name: &str, dirs: &Dirs) -> Result<String, Error> {
     let lua = mlua::Lua::new();
-    let mut set = rebuild::values(&table(&lua, source, name)?, name)?;
+    let mut set = rebuild::values(&lua, &table(&lua, source, name)?, name)?;
     set.remove(field::VERSION);
     let rebuilt = fill(&rebuild::merge(TEMPLATE, set), dirs);
-    let loaded = |source: &str| {
-        resolve(Some((source, name))).map(|config| Config {
-            outdated: false,
-            ..config
-        })
-    };
-    if resolve(Some((&rebuilt, name)))?.outdated || loaded(&rebuilt)? != loaded(source)? {
+    let loaded = |source: &str| resolve(Some((source, name)));
+    if outdated_in(&rebuilt, name)? || loaded(&rebuilt)? != loaded(source)? {
         return Err(Error::ConfigRebuild {
             name: name.to_string(),
         });
@@ -149,9 +144,10 @@ fn rebuild_for(source: &str, name: &str, dirs: &Dirs) -> Result<String, Error> {
 /// The line ending `source` uses: a Windows checkout embeds the
 /// template with CRLF.
 fn newline(source: &str) -> &'static str {
-    match source.contains("\r\n") {
-        true => "\r\n",
-        false => "\n",
+    if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
     }
 }
 
@@ -181,6 +177,30 @@ pub fn config() -> Result<Config, Error> {
         user.as_ref()
             .map(|(source, name)| (source.as_str(), name.as_str())),
     )
+}
+
+/// Whether the user's `config.lua` names an older `version` than the
+/// built-in one, or none. A missing file is not out of date.
+pub fn outdated() -> Result<bool, Error> {
+    let Some(path) = config_path() else {
+        return Ok(false);
+    };
+    match read(&path)? {
+        Some(source) => outdated_in(&source, &path.display().to_string()),
+        None => Ok(false),
+    }
+}
+
+fn outdated_in(source: &str, name: &str) -> Result<bool, Error> {
+    let lua = mlua::Lua::new();
+    let built_in = version(&table(&lua, TEMPLATE, TEMPLATE_NAME)?, TEMPLATE_NAME)?.ok_or(
+        Error::MissingField {
+            what: TEMPLATE_NAME.to_string(),
+            field: field::VERSION,
+        },
+    )?;
+    let user = version(&table(&lua, source, name)?, name)?;
+    Ok(user.is_none_or(|user| user < built_in))
 }
 
 /// Where `config` looks, whether or not a file is there:
@@ -227,85 +247,34 @@ pub(crate) fn defaults() -> Config {
 fn resolve(user: Option<(&str, &str)>) -> Result<Config, Error> {
     let lua = mlua::Lua::new();
     let base = table(&lua, TEMPLATE, TEMPLATE_NAME)?;
-    let built_in = version(&base, TEMPLATE_NAME)?;
-    let mut outdated = false;
     if let Some((source, name)) = user {
         let over = table(&lua, source, name)?;
-        outdated = match (version(&over, name)?, built_in) {
-            (Some(from), Some(built_in)) => from < built_in,
-            (None, built_in) => built_in.is_some(),
-            (Some(_), None) => false,
-        };
+        version(&over, name)?;
         overlay(&base, &over)?;
     }
-    Ok(Config {
-        outdated,
-        ..settings(&base)?
-    })
-}
-
-/// A release as `version` names one: MAJOR.MINOR.PATCH, or
-/// MAJOR.MINOR.PATCH-beta.N, the forms Cargo.toml's version takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Version {
-    major: u64,
-    minor: u64,
-    patch: u64,
-    stage: Stage,
-}
-
-/// Declared in this order so a release sorts after its betas.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Stage {
-    Beta(u64),
-    Release,
-}
-
-impl Version {
-    fn parse(text: &str) -> Option<Self> {
-        // no leading zeros, as semver and the version task require
-        let number = |part: &str| {
-            let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-            (digits && (part == "0" || !part.starts_with('0')))
-                .then(|| part.parse().ok())
-                .flatten()
-        };
-        let (core, stage) = match text.split_once('-') {
-            Some((core, beta)) => (core, Stage::Beta(number(beta.strip_prefix("beta.")?)?)),
-            None => (text, Stage::Release),
-        };
-        let mut parts = core.split('.');
-        let version = Self {
-            major: number(parts.next()?)?,
-            minor: number(parts.next()?)?,
-            patch: number(parts.next()?)?,
-            stage,
-        };
-        parts.next().is_none().then_some(version)
-    }
-}
-
-impl std::fmt::Display for Version {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
-        match self.stage {
-            Stage::Beta(n) => write!(f, "-beta.{n}"),
-            Stage::Release => Ok(()),
-        }
-    }
+    settings(&base)
 }
 
 /// The `version` a checked table names, if any.
-fn version(table: &mlua::Table, name: &str) -> Result<Option<Version>, Error> {
+/// MAJOR.MINOR.PATCH, or MAJOR.MINOR.PATCH-beta.N, the forms Cargo.toml's
+/// version takes; semver sorts a release after its betas.
+fn version(table: &mlua::Table, name: &str) -> Result<Option<semver::Version>, Error> {
     let Some(text) = table.get::<Option<String>>(field::VERSION)? else {
         return Ok(None);
     };
-    Version::parse(&text)
-        .map(Some)
-        .ok_or_else(|| Error::ConfigVersion {
+    let beta = |pre: &semver::Prerelease| {
+        pre.is_empty()
+            || pre
+                .strip_prefix("beta.")
+                .is_some_and(|n| n.parse::<u64>().is_ok())
+    };
+    match semver::Version::parse(&text) {
+        Ok(version) if version.build.is_empty() && beta(&version.pre) => Ok(Some(version)),
+        _ => Err(Error::ConfigVersion {
             name: name.to_string(),
             version: text,
-        })
+        }),
+    }
 }
 
 /// Runs a config file and checks the table it returns. Every field is
@@ -502,7 +471,6 @@ fn settings(table: &mlua::Table) -> Result<Config, Error> {
         log: LogConfig {
             trim_size_kb: log.get(field::TRIM_SIZE_KB)?,
         },
-        outdated: false,
     })
 }
 

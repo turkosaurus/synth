@@ -145,18 +145,11 @@ fn the_defaults_are_the_built_in_file() {
 
 #[test]
 fn an_empty_file_is_the_defaults() {
-    let config = user("return {}").unwrap();
-    assert_eq!(
-        Config {
-            outdated: false,
-            ..config
-        },
-        resolve(None).unwrap()
-    );
+    assert_eq!(user("return {}").unwrap(), resolve(None).unwrap());
 }
 
 /// The built-in file's `version`.
-fn built_in() -> Version {
+fn built_in() -> semver::Version {
     let lua = mlua::Lua::new();
     let base = table(&lua, TEMPLATE, TEMPLATE_NAME).unwrap();
     version(&base, TEMPLATE_NAME)
@@ -166,7 +159,13 @@ fn built_in() -> Version {
 
 #[test]
 fn versions_parse_and_order_as_semver() {
-    let v = |text| Version::parse(text).unwrap_or_else(|| panic!("{text}"));
+    let parsed = |text: &str| {
+        let lua = mlua::Lua::new();
+        let table = lua.create_table().unwrap();
+        table.set(field::VERSION, text).unwrap();
+        version(&table, "test").ok().flatten()
+    };
+    let v = |text| parsed(text).unwrap_or_else(|| panic!("{text}"));
     assert!(v("0.17.1") < v("0.18.0-beta.1"));
     assert!(v("0.18.0-beta.1") < v("0.18.0-beta.2"));
     assert!(v("0.18.0-beta.2") < v("0.18.0"));
@@ -179,29 +178,29 @@ fn versions_parse_and_order_as_semver() {
         "01.2.3",
         "1.2.x",
         "1.2.3-rc.1",
+        "1.2.3-beta",
+        "1.2.3+beef3d0",
         "v1.2.3",
     ] {
-        assert_eq!(Version::parse(bad), None, "{bad}");
+        assert_eq!(parsed(bad), None, "{bad}");
     }
 }
 
 #[test]
 fn a_file_without_a_version_is_out_of_date() {
-    assert!(user("return {}").unwrap().outdated);
+    assert!(outdated_in("return {}", "test").unwrap());
 }
 
 #[test]
 fn a_file_older_than_the_built_in_is_out_of_date() {
-    let config = user("return { version = '0.0.1' }").unwrap();
-    assert!(config.outdated);
+    assert!(outdated_in("return { version = '0.0.1' }", "test").unwrap());
 }
 
 #[test]
 fn a_file_as_new_or_newer_is_current() {
     let current = format!("return {{ version = '{}' }}", built_in());
-    assert!(!user(&current).unwrap().outdated);
-    assert!(!user("return { version = '999.0.0' }").unwrap().outdated);
-    assert!(!resolve(None).unwrap().outdated);
+    assert!(!outdated_in(&current, "test").unwrap());
+    assert!(!outdated_in("return { version = '999.0.0' }", "test").unwrap());
 }
 
 #[test]
@@ -240,19 +239,18 @@ fn a_rebuilt_file_loads_as_the_user_file_did() {
         "return { tui = { meter_fps = { danger = 12 } } }",
         "return { tui = { source = { channel = 2 }, spectrum = { size = 8192 } } }",
         "return { log = { trim_size_kb = 0 } }",
+        // needs all 17 digits to read back the same
+        "return { tui = { scope = { cycles = 1 / 3 } } }",
+        "return { custom_dir = '~/a\\nb\\t\\\\c' }",
         "return { custom_dir = '' }",
         custom_dir.as_str(),
         "local floor = -48 return { tui = { meter_floor = floor, spectrum = { floor = floor * 2 } } }",
     ] {
         let rebuilt = rebuilt(source);
-        let loaded = user(&rebuilt).unwrap();
-        assert!(!loaded.outdated, "{rebuilt}");
+        assert!(!outdated_in(&rebuilt, "test").unwrap(), "{rebuilt}");
         assert_eq!(
-            loaded,
-            Config {
-                outdated: false,
-                ..user(source).unwrap()
-            },
+            user(&rebuilt).unwrap(),
+            user(source).unwrap(),
             "{source}\n{rebuilt}"
         );
     }
@@ -573,7 +571,7 @@ fn a_rebuild_keeps_the_template_line_endings() {
         let lua = mlua::Lua::new();
         let source = "return { queue = 512, custom_dir = '~/c', \
                       tui = { meter_fps = { danger = 12 } } }";
-        rebuild::values(&table(&lua, source, "test").unwrap(), "test").unwrap()
+        rebuild::values(&lua, &table(&lua, source, "test").unwrap(), "test").unwrap()
     };
     let from_lf = rebuild::merge(&lf, set());
     assert!(!from_lf.contains('\r'), "{from_lf}");

@@ -13,8 +13,43 @@ pub(super) enum Set {
     Table(BTreeMap<String, Set>),
 }
 
-/// Everything `table` sets, as literals. `name` names the file in errors.
-pub(super) fn values(table: &mlua::Table, name: &str) -> Result<BTreeMap<String, Set>, Error> {
+/// A string or number as Lua source: `%q` for a string, and for a number
+/// the fewest digits that read back to it. The schema has already
+/// rejected anything else, and any number that is not finite.
+const LITERAL: &str = r#"
+local value = ...
+if type(value) == "string" then
+	return string.format("%q", value)
+end
+if type(value) == "number" then
+	for digits = 15, 17 do
+		local text = string.format("%." .. digits .. "g", value)
+		if tonumber(text) == value then
+			return text
+		end
+	end
+end
+"#;
+
+/// Everything `table` sets, as literals written by `lua`. `name` names the
+/// file in errors.
+pub(super) fn values(
+    lua: &mlua::Lua,
+    table: &mlua::Table,
+    name: &str,
+) -> Result<BTreeMap<String, Set>, Error> {
+    let literal = lua.load(LITERAL).set_name("literal").into_function()?;
+    collect(&literal, table, name)
+}
+
+fn collect(
+    literal: &mlua::Function,
+    table: &mlua::Table,
+    name: &str,
+) -> Result<BTreeMap<String, Set>, Error> {
+    let refused = || Error::ConfigRebuild {
+        name: name.to_string(),
+    };
     let mut set = BTreeMap::new();
     for pair in table.pairs::<mlua::Value, mlua::Value>() {
         let (key, value) = pair?;
@@ -22,49 +57,20 @@ pub(super) fn values(table: &mlua::Table, name: &str) -> Result<BTreeMap<String,
         let Some(key) = key.as_string().and_then(|s| s.to_str().ok()) else {
             continue;
         };
+        // the schema rejects any other key, so `name` never has to quote one
+        if self::name(&key) != *key {
+            return Err(refused());
+        }
         let value = match value {
-            mlua::Value::Table(inner) => Set::Table(values(&inner, name)?),
-            other => Set::Literal(literal(&other).ok_or_else(|| Error::ConfigRebuild {
-                name: name.to_string(),
-            })?),
+            mlua::Value::Table(inner) => Set::Table(collect(literal, &inner, name)?),
+            other => {
+                let text: Option<mlua::LuaString> = literal.call(other)?;
+                Set::Literal(text.ok_or_else(refused)?.to_str()?.to_string())
+            }
         };
         set.insert(key.to_string(), value);
     }
     Ok(set)
-}
-
-/// `value` as Lua source; `None` for one with no literal form.
-fn literal(value: &mlua::Value) -> Option<String> {
-    Some(match value {
-        mlua::Value::Boolean(flag) => flag.to_string(),
-        mlua::Value::Integer(n) => n.to_string(),
-        mlua::Value::Number(n) if n.is_nan() => "0/0".to_string(),
-        mlua::Value::Number(n) if n.is_infinite() => {
-            if *n > 0.0 { "1/0" } else { "-1/0" }.to_string()
-        }
-        // Rust's shortest form reads back to the same double
-        mlua::Value::Number(n) => n.to_string(),
-        mlua::Value::String(text) => quoted(&text.as_bytes()),
-        _ => return None,
-    })
-}
-
-/// `bytes` as a double-quoted Lua string. Escapes are decimal and three
-/// digits wide, which Lua 5.1 reads and a following digit cannot extend.
-fn quoted(bytes: &[u8]) -> String {
-    let utf8 = std::str::from_utf8(bytes).is_ok();
-    let mut out = vec![b'"'];
-    for &byte in bytes {
-        match byte {
-            b'"' | b'\\' => out.extend([b'\\', byte]),
-            b'\n' => out.extend(*b"\\n"),
-            0x20..=0x7e => out.push(byte),
-            0x80.. if utf8 => out.push(byte),
-            _ => out.extend(format!("\\{byte:03}").bytes()),
-        }
-    }
-    out.push(b'"');
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// `set` as a one-line table, in key order.
@@ -83,16 +89,19 @@ fn written(value: Set) -> String {
     }
 }
 
-/// `key` as a table field's name: bare when it is an identifier.
+/// `key` as a table field's name: bare when it is an identifier. `values`
+/// lets only identifiers through, so the bracketed form only tells `field`
+/// that a template line is not a field.
 fn name(key: &str) -> String {
     let mut chars = key.chars();
     let bare = chars
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
-    match bare {
-        true => key.to_string(),
-        false => format!("[{}]", quoted(key.as_bytes())),
+    if bare {
+        key.to_string()
+    } else {
+        format!("[{key:?}]")
     }
 }
 

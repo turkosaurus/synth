@@ -55,7 +55,11 @@ const KEYS: usize = 64;
 
 /// Draw `session` and feed it keys until the player quits. `notice` is a
 /// line about the config, shown in the footer.
-pub fn run(session: &mut Session, config: &TuiConfig, notice: Option<&str>) -> anyhow::Result<()> {
+pub fn run(
+    session: &mut Session,
+    config: &TuiConfig,
+    notice: Option<&'static str>,
+) -> anyhow::Result<()> {
     crate::terminal::require()?;
     let gating = session.model().keyboard.gating();
 
@@ -75,7 +79,7 @@ pub fn run(session: &mut Session, config: &TuiConfig, notice: Option<&str>) -> a
         freqs: model.freqs.clone(),
         gating,
         glance: model.glance(),
-        notice: notice.map(str::to_string),
+        notice,
     };
     let Split {
         input,
@@ -206,7 +210,7 @@ struct Still {
     gating: Gating,
     /// before the first key
     glance: Glance,
-    notice: Option<String>,
+    notice: Option<&'static str>,
 }
 
 /// The parts of a session the view reads while the input thread has the
@@ -291,7 +295,7 @@ fn drive(
             fps,
             requested: timing.requested,
             config,
-            notice: still.notice.as_deref(),
+            notice: still.notice,
         };
         terminal.draw(|frame| draw(frame, &view))?;
         timing.drawn(Instant::now());
@@ -406,7 +410,7 @@ struct View<'a> {
     requested: Option<u32>,
     config: &'a TuiConfig,
     /// about the config, beside the key hints
-    notice: Option<&'a str>,
+    notice: Option<&'static str>,
 }
 
 /// One latency row: a stage, its spread, and its budget.

@@ -20,8 +20,8 @@ use crate::spec::{Diagnostic, DiagnosticKind, Freqs, Patch};
 #[cfg(test)]
 pub(crate) use config::defaults as config_defaults;
 pub use config::{
-    config, config_path, log_path, rebuild as config_rebuilt, socket_path,
-    template as config_template,
+    config, config_path, log_path, outdated as config_outdated, rebuild as config_rebuild,
+    socket_path, template as config_template,
 };
 pub use error::Error;
 use feed::{bare, sequence, SINGLE};
