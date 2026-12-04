@@ -61,16 +61,17 @@ pub fn overwrite(
 
 /// What `synth config` asks before rebuilding an out-of-date file.
 pub const REBUILD: &str =
-    "Prior values will be kept, formatting and comments will be lost. Continue...";
+    "Prior values will be kept, formatting and comments will be lost. Continue? [y/N]";
 
-/// Asks `question` until answered y or n. The end of input is no.
+/// Asks `question` until answered y or n. Enter alone, or the end of
+/// input, is no.
 pub fn confirm(
     question: &str,
     input: &mut impl BufRead,
     output: &mut impl Write,
 ) -> io::Result<bool> {
     loop {
-        write!(output, "{question} (y/n) ")?;
+        write!(output, "{question} ")?;
         output.flush()?;
         let mut answer = String::new();
         if input.read_line(&mut answer)? == 0 {
@@ -79,7 +80,7 @@ pub fn confirm(
         }
         match answer.trim().to_ascii_lowercase().as_str() {
             "y" | "yes" => return Ok(true),
-            "n" | "no" => return Ok(false),
+            "" | "n" | "no" => return Ok(false),
             _ => writeln!(output, "answer y or n")?,
         }
     }
