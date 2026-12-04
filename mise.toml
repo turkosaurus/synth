@@ -72,6 +72,13 @@ description = "lint example.lua; nonzero exit on warnings"
 run = "cargo run -- check lua/example.lua || { echo '::error file=lua/example.lua,title=test:example::synth check found warnings'; exit 1; }"
 
 
+### GENERATE ###
+
+[tasks."config:generate"]
+description = "write lua/config.lua from lua/config/options.lua"
+run = "cargo test --lib script::config::tests::generate -- --ignored --exact"
+
+
 ### LINT ###
 
 [tasks.lint]

@@ -103,10 +103,10 @@ fn under(dir: PathBuf, parts: &[&str]) -> PathBuf {
     parts.iter().fold(dir, |dir, part| dir.join(part))
 }
 
-/// The defaults, and what `synth config` writes when there is no file yet.
-/// A user's file is laid over it, so it need set only what it changes.
+/// What `synth config` writes when there is no file yet: every option
+/// commented out at its default. Generated from the options list, as
+/// `mise run config:generate` writes it.
 const TEMPLATE: &str = include_str!("../../lua/config.lua");
-const TEMPLATE_NAME: &str = "config.lua (built in)";
 /// Stands in for the default custom folder in [`TEMPLATE`]'s comment.
 const DEFAULT_CUSTOM_DIR: &str = "{default}";
 
@@ -129,9 +129,9 @@ pub fn rebuild(source: &str, name: &str) -> Result<String, Error> {
 
 fn rebuild_for(source: &str, name: &str, dirs: &Dirs) -> Result<String, Error> {
     let lua = mlua::Lua::new();
-    let mut set = rebuild::values(&lua, &table(&lua, source, name)?, name)?;
+    let mut set = write::values(&lua, &table(&lua, source, name)?, name)?;
     set.remove(field::VERSION);
-    let rebuilt = fill(&rebuild::merge(TEMPLATE, set), dirs);
+    let rebuilt = fill(&write::write(&lua, set, newline(TEMPLATE), name)?, dirs);
     let loaded = |source: &str| resolve(Some((source, name)));
     if outdated_in(&rebuilt, name)? || loaded(&rebuilt)? != loaded(source)? {
         return Err(Error::ConfigRebuild {
@@ -193,12 +193,10 @@ pub fn outdated() -> Result<bool, Error> {
 
 fn outdated_in(source: &str, name: &str) -> Result<bool, Error> {
     let lua = mlua::Lua::new();
-    let built_in = version(&table(&lua, TEMPLATE, TEMPLATE_NAME)?, TEMPLATE_NAME)?.ok_or(
-        Error::MissingField {
-            what: TEMPLATE_NAME.to_string(),
-            field: field::VERSION,
-        },
-    )?;
+    let built_in = version(&built_in(&lua)?, write::OPTIONS_NAME)?.ok_or(Error::MissingField {
+        what: write::OPTIONS_NAME.to_string(),
+        field: field::VERSION,
+    })?;
     let user = version(&table(&lua, source, name)?, name)?;
     Ok(user.is_none_or(|user| user < built_in))
 }
@@ -246,7 +244,7 @@ pub(crate) fn defaults() -> Config {
 
 fn resolve(user: Option<(&str, &str)>) -> Result<Config, Error> {
     let lua = mlua::Lua::new();
-    let base = table(&lua, TEMPLATE, TEMPLATE_NAME)?;
+    let base = built_in(&lua)?;
     if let Some((source, name)) = user {
         let over = table(&lua, source, name)?;
         version(&over, name)?;
@@ -255,7 +253,14 @@ fn resolve(user: Option<(&str, &str)>) -> Result<Config, Error> {
     settings(&base)
 }
 
-/// The `version` a checked table names, if any.
+/// Every option at its default, checked as a user's file is.
+fn built_in(lua: &mlua::Lua) -> Result<mlua::Table, Error> {
+    let base = write::defaults(lua, &write::options(lua)?)?;
+    check(&base)?;
+    Ok(base)
+}
+
+/// The `version` a checked table names, if any:
 /// MAJOR.MINOR.PATCH, or MAJOR.MINOR.PATCH-beta.N, the forms Cargo.toml's
 /// version takes; semver sorts a release after its betas.
 fn version(table: &mlua::Table, name: &str) -> Result<Option<semver::Version>, Error> {
@@ -293,7 +298,12 @@ fn table(lua: &mlua::Lua, source: &str, name: &str) -> Result<mlua::Table, Error
             got: returned.type_name(),
         });
     };
-    super::schema::CONFIG.check(&table, None)?;
+    check(&table)?;
+    Ok(table)
+}
+
+fn check(table: &mlua::Table) -> Result<(), Error> {
+    super::schema::CONFIG.check(table, None)?;
     if let Some(log) = table.get::<Option<mlua::Table>>(field::LOG)? {
         super::schema::CONFIG_LOG.check(&log, None)?;
     }
@@ -320,7 +330,7 @@ fn table(lua: &mlua::Lua, source: &str, name: &str) -> Result<mlua::Table, Error
             super::schema::CONFIG_SPECTRUM.check(&spectrum, None)?;
         }
     }
-    Ok(table)
+    Ok(())
 }
 
 /// Copies each of `over`'s fields onto `base`, merging a nested table
@@ -474,6 +484,6 @@ fn settings(table: &mlua::Table) -> Result<Config, Error> {
     })
 }
 
-mod rebuild;
 #[cfg(test)]
 mod tests;
+mod write;

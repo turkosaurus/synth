@@ -148,13 +148,12 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(user("return {}").unwrap(), resolve(None).unwrap());
 }
 
-/// The built-in file's `version`.
+/// The built-in `version`.
 fn built_in() -> semver::Version {
     let lua = mlua::Lua::new();
-    let base = table(&lua, TEMPLATE, TEMPLATE_NAME).unwrap();
-    version(&base, TEMPLATE_NAME)
+    version(&super::built_in(&lua).unwrap(), "test")
         .unwrap()
-        .expect("config.lua names a version")
+        .expect("the options list names a version")
 }
 
 #[test]
@@ -267,7 +266,16 @@ fn a_rebuilt_file_writes_values_in_place() {
         "{rebuilt}"
     );
     assert!(
-        rebuilt.contains("\t\t\trender = { warn = 6, danger = 10 },"),
+        rebuilt.contains(
+            "\t\t\trender = { -- ms, pushed until the callback applied it\n\
+             \t\t\t\twarn = 6, -- where a reading turns yellow\n\
+             \t\t\t\t-- danger = 10, -- where it turns red\n\
+             \t\t\t},"
+        ),
+        "{rebuilt}"
+    );
+    assert!(
+        rebuilt.contains("\t-- buffer_frames = 0, -- audio callback frames"),
         "{rebuilt}"
     );
     assert!(
@@ -284,6 +292,23 @@ fn a_rebuilt_custom_dir_is_uncommented() {
         "{rebuilt}"
     );
     assert!(!rebuilt.contains("-- custom_dir ="), "{rebuilt}");
+}
+
+#[test]
+fn the_template_loads_as_the_defaults() {
+    let template = template_for(&unix(Some("/d"), None));
+    assert_eq!(user(&template).unwrap(), resolve(None).unwrap());
+    assert!(!outdated_in(&template, "test").unwrap());
+}
+
+#[test]
+fn a_value_with_no_option_is_not_written() {
+    let lua = mlua::Lua::new();
+    let set = write::values(&lua, &lua.create_table().unwrap(), "test").unwrap();
+    assert!(set.is_empty());
+    let unknown = lua.load("return { tui = { pol = 16 } }").eval().unwrap();
+    let set = write::values(&lua, &unknown, "test").unwrap();
+    assert!(write::write(&lua, set, "\n", "test").is_err());
 }
 
 #[test]
@@ -567,17 +592,41 @@ fn a_config_that_does_not_run_is_matched_by_variant() {
 fn a_rebuild_keeps_the_template_line_endings() {
     let lf = TEMPLATE.replace("\r\n", "\n");
     let crlf = lf.replace('\n', "\r\n");
-    let set = || {
+    let written = |eol| {
         let lua = mlua::Lua::new();
         let source = "return { queue = 512, custom_dir = '~/c', \
                       tui = { meter_fps = { danger = 12 } } }";
-        rebuild::values(&lua, &table(&lua, source, "test").unwrap(), "test").unwrap()
+        let set = write::values(&lua, &table(&lua, source, "test").unwrap(), "test").unwrap();
+        write::write(&lua, set, eol, "test").unwrap()
     };
-    let from_lf = rebuild::merge(&lf, set());
+    let from_lf = written("\n");
     assert!(!from_lf.contains('\r'), "{from_lf}");
     assert!(from_lf.contains("\tqueue = 512,"), "{from_lf}");
-    assert_eq!(rebuild::merge(&crlf, set()), from_lf.replace('\n', "\r\n"));
+    assert_eq!(written("\r\n"), from_lf.replace('\n', "\r\n"));
     for dirs in [unix(Some("/d"), None), unix(None, None)] {
         assert_eq!(fill(&crlf, &dirs), fill(&lf, &dirs).replace('\n', "\r\n"));
     }
+}
+
+/// `lua/config.lua` as the options list writes it.
+fn generated(eol: &str) -> String {
+    let lua = mlua::Lua::new();
+    write::write(&lua, std::collections::BTreeMap::new(), eol, "test").unwrap()
+}
+
+#[test]
+fn the_shipped_config_matches_the_options() {
+    assert!(
+        generated(newline(TEMPLATE)) == TEMPLATE,
+        "lua/config.lua differs from lua/config/options.lua; run mise run config:generate"
+    );
+}
+
+#[test]
+#[ignore = "writes lua/config.lua; run by mise run config:generate"]
+fn generate() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("lua")
+        .join("config.lua");
+    std::fs::write(&path, generated("\n")).unwrap();
 }
