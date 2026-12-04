@@ -149,6 +149,7 @@ fn field(line: &str) -> Option<Field<'_>> {
 /// field the user set is written uncommented; a field the template lacks
 /// is written at the end of its table.
 pub(super) fn merge(template: &str, set: BTreeMap<String, Set>) -> String {
+    let eol = super::newline(template);
     let mut out = String::new();
     // each open table's contents indent and what of it is not yet written
     let mut open: Vec<(String, BTreeMap<String, Set>)> = Vec::new();
@@ -164,22 +165,26 @@ pub(super) fn merge(template: &str, set: BTreeMap<String, Set>) -> String {
                 }
             }
             out.push_str(line);
-            out.push('\n');
+            out.push_str(eol);
             continue;
         };
         if trimmed == "}" || trimmed == "}," {
             if let Some((indent, rest)) = open.pop() {
                 for (key, value) in rest {
-                    out.push_str(&format!("{indent}{} = {},\n", name(&key), written(value)));
+                    out.push_str(&format!(
+                        "{indent}{} = {},{eol}",
+                        name(&key),
+                        written(value)
+                    ));
                 }
             }
             out.push_str(line);
-            out.push('\n');
+            out.push_str(eol);
             continue;
         }
         let Some(field) = field(line) else {
             out.push_str(line);
-            out.push('\n');
+            out.push_str(eol);
             continue;
         };
         if field.rest == "{" && !field.commented {
@@ -194,12 +199,12 @@ pub(super) fn merge(template: &str, set: BTreeMap<String, Set>) -> String {
             };
             open.push((format!("{}\t", field.indent), inner));
             out.push_str(line);
-            out.push('\n');
+            out.push_str(eol);
             continue;
         }
         let Some(value) = here.remove(field.key) else {
             out.push_str(line);
-            out.push('\n');
+            out.push_str(eol);
             continue;
         };
         let comment = field.rest.find(" --").map_or("", |at| &field.rest[at..]);
@@ -210,7 +215,7 @@ pub(super) fn merge(template: &str, set: BTreeMap<String, Set>) -> String {
             Set::Table(set) => inline(set),
         };
         out.push_str(&format!(
-            "{}{} = {value},{comment}\n",
+            "{}{} = {value},{comment}{eol}",
             field.indent, field.key
         ));
     }

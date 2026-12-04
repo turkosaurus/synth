@@ -564,3 +564,22 @@ fn a_config_that_does_not_run_is_matched_by_variant() {
         "{error}"
     );
 }
+
+#[test]
+fn a_rebuild_keeps_the_template_line_endings() {
+    let lf = TEMPLATE.replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    let set = || {
+        let lua = mlua::Lua::new();
+        let source = "return { queue = 512, custom_dir = '~/c', \
+                      tui = { meter_fps = { danger = 12 } } }";
+        rebuild::values(&table(&lua, source, "test").unwrap(), "test").unwrap()
+    };
+    let from_lf = rebuild::merge(&lf, set());
+    assert!(!from_lf.contains('\r'), "{from_lf}");
+    assert!(from_lf.contains("\tqueue = 512,"), "{from_lf}");
+    assert_eq!(rebuild::merge(&crlf, set()), from_lf.replace('\n', "\r\n"));
+    for dirs in [unix(Some("/d"), None), unix(None, None)] {
+        assert_eq!(fill(&crlf, &dirs), fill(&lf, &dirs).replace('\n', "\r\n"));
+    }
+}

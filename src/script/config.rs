@@ -146,6 +146,15 @@ fn rebuild_for(source: &str, name: &str, dirs: &Dirs) -> Result<String, Error> {
     Ok(rebuilt)
 }
 
+/// The line ending `source` uses: a Windows checkout embeds the
+/// template with CRLF.
+fn newline(source: &str) -> &'static str {
+    match source.contains("\r\n") {
+        true => "\r\n",
+        false => "\n",
+    }
+}
+
 /// `source` with the default custom folder filled in. The line naming it
 /// is dropped when there is no data directory, or when the path holds `]]`
 /// and would end the long string early.
@@ -156,7 +165,7 @@ fn fill(source: &str, dirs: &Dirs) -> String {
         _ => source
             .lines()
             .filter(|line| !line.contains(DEFAULT_CUSTOM_DIR))
-            .map(|line| format!("{line}\n"))
+            .map(|line| format!("{line}{}", newline(source)))
             .collect(),
     }
 }
