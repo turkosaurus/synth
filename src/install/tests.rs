@@ -127,11 +127,12 @@ fn fix_suits_each_shell() {
 
 #[test]
 fn fish_honors_xdg_config_home() {
-    let dir = Path::new("/h/.local/bin");
-    let at = |config| fix(dir, Shell::Fish, false, Some(Path::new("/h")), config).target;
-    let xdg = Target::Profile(PathBuf::from("/x/fish/config.fish"));
-    assert_eq!(at(Some(Path::new("/x"))), xdg);
-    let home = Target::Profile(PathBuf::from("/h/.config/fish/config.fish"));
+    let (dir, home) = (abs("/h/.local/bin"), abs("/h"));
+    let at = |config| fix(&dir, Shell::Fish, false, Some(&home), config).target;
+    let xdg = Target::Profile(abs("/x/fish/config.fish"));
+    let config = abs("/x");
+    assert_eq!(at(Some(&config)), xdg);
+    let home = Target::Profile(abs("/h/.config/fish/config.fish"));
     assert_eq!(at(Some(Path::new("x"))), home, "relative is ignored");
 }
 
