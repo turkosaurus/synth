@@ -111,26 +111,23 @@ fn written(literal: &mlua::Function, value: mlua::Value, name: &str) -> Result<S
 }
 
 /// `config.lua` with `set` live and every other option commented out at
-/// its default, lines ending in `eol`. `version` is always live, at the
+/// its default. `version` is always live, at the
 /// built-in release. A value with no option to hold it fails, naming
 /// `name`.
 pub(super) fn write(
     lua: &mlua::Lua,
     set: BTreeMap<String, Set>,
-    eol: &str,
     name: &str,
 ) -> Result<String, Error> {
     let mut out = String::new();
     for line in HEADER {
         out.push_str(line);
-        out.push_str(eol);
+        out.push('\n');
     }
-    out.push_str("return {");
-    out.push_str(eol);
+    out.push_str("return {\n");
     let literal = literal(lua)?;
-    block(&mut out, &literal, &options(lua)?, set, 1, eol, name)?;
-    out.push('}');
-    out.push_str(eol);
+    block(&mut out, &literal, &options(lua)?, set, 1, name)?;
+    out.push_str("}\n");
     Ok(out)
 }
 
@@ -140,7 +137,6 @@ fn block(
     options: &mlua::Table,
     mut set: BTreeMap<String, Set>,
     depth: usize,
-    eol: &str,
     name: &str,
 ) -> Result<(), Error> {
     let indent = "\t".repeat(depth);
@@ -158,9 +154,9 @@ fn block(
                     .get::<Option<String>>("comment")?
                     .map(|comment| format!(" -- {comment}"))
                     .unwrap_or_default();
-                out.push_str(&format!("{indent}{key} = {{{comment}{eol}"));
-                block(out, literal, &inner, set, depth + 1, eol, name)?;
-                out.push_str(&format!("{indent}}},{eol}"));
+                out.push_str(&format!("{indent}{key} = {{{comment}\n"));
+                block(out, literal, &inner, set, depth + 1, name)?;
+                out.push_str(&format!("{indent}}},\n"));
                 continue;
             }
             (_, Some(Set::Table(_))) => return Err(refused(name)),
@@ -175,7 +171,7 @@ fn block(
             (default, None) => format!("-- {key} = {},", written(literal, default, name)?),
         };
         let comment: String = option.get(4)?;
-        out.push_str(&format!("{indent}{line} -- {comment}{eol}"));
+        out.push_str(&format!("{indent}{line} -- {comment}\n"));
     }
     if set.is_empty() {
         Ok(())

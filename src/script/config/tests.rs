@@ -308,7 +308,7 @@ fn a_value_with_no_option_is_not_written() {
     assert!(set.is_empty());
     let unknown = lua.load("return { tui = { pol = 16 } }").eval().unwrap();
     let set = write::values(&lua, &unknown, "test").unwrap();
-    assert!(write::write(&lua, set, "\n", "test").is_err());
+    assert!(write::write(&lua, set, "test").is_err());
 }
 
 #[test]
@@ -588,36 +588,16 @@ fn a_config_that_does_not_run_is_matched_by_variant() {
     );
 }
 
-#[test]
-fn a_rebuild_keeps_the_template_line_endings() {
-    let lf = TEMPLATE.replace("\r\n", "\n");
-    let crlf = lf.replace('\n', "\r\n");
-    let written = |eol| {
-        let lua = mlua::Lua::new();
-        let source = "return { queue = 512, custom_dir = '~/c', \
-                      tui = { meter_fps = { danger = 12 } } }";
-        let set = write::values(&lua, &table(&lua, source, "test").unwrap(), "test").unwrap();
-        write::write(&lua, set, eol, "test").unwrap()
-    };
-    let from_lf = written("\n");
-    assert!(!from_lf.contains('\r'), "{from_lf}");
-    assert!(from_lf.contains("\tqueue = 512,"), "{from_lf}");
-    assert_eq!(written("\r\n"), from_lf.replace('\n', "\r\n"));
-    for dirs in [unix(Some("/d"), None), unix(None, None)] {
-        assert_eq!(fill(&crlf, &dirs), fill(&lf, &dirs).replace('\n', "\r\n"));
-    }
-}
-
 /// `lua/config.lua` as the options list writes it.
-fn generated(eol: &str) -> String {
+fn generated() -> String {
     let lua = mlua::Lua::new();
-    write::write(&lua, std::collections::BTreeMap::new(), eol, "test").unwrap()
+    write::write(&lua, std::collections::BTreeMap::new(), "test").unwrap()
 }
 
 #[test]
 fn the_shipped_config_matches_the_options() {
     assert!(
-        generated(newline(TEMPLATE)) == TEMPLATE,
+        generated() == TEMPLATE,
         "lua/config.lua differs from lua/config/options.lua; run mise run config:generate"
     );
 }
@@ -628,5 +608,5 @@ fn generate() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("lua")
         .join("config.lua");
-    std::fs::write(&path, generated("\n")).unwrap();
+    std::fs::write(&path, generated()).unwrap();
 }
