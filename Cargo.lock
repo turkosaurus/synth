@@ -2413,6 +2413,7 @@ dependencies = [
  "ratatui",
  "realfft",
  "rtrb",
+ "semver",
  "serde",
  "serde_json",
  "sha2",

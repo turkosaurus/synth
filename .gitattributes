@@ -1,3 +1,5 @@
 # bash stops at the carriage return a Windows checkout with core.autocrlf adds
 *.sh text eol=lf
+# binaries embed lua/ with include_str!, so it must not depend on the builder's autocrlf
+*.lua text eol=lf
 mise-tasks/** text eol=lf
