@@ -138,7 +138,7 @@ fn rebuild_for(source: &str, name: &str, dirs: &Dirs) -> Result<String, Error> {
     let lua = mlua::Lua::new();
     let mut set = write::values(&lua, &table(&lua, source, name)?, name)?;
     set.remove(field::VERSION);
-    let rebuilt = fill(&write::write(&lua, set, newline(TEMPLATE), name)?, dirs);
+    let rebuilt = fill(&write::write(&lua, set, name)?, dirs);
     let loaded = |source: &str| resolve(Some((source, name)));
     if outdated_in(&rebuilt, name)? || loaded(&rebuilt)? != loaded(source)? {
         return Err(Error::ConfigRebuild {
@@ -146,16 +146,6 @@ fn rebuild_for(source: &str, name: &str, dirs: &Dirs) -> Result<String, Error> {
         });
     }
     Ok(rebuilt)
-}
-
-/// The line ending `source` uses: a Windows checkout embeds the
-/// template with CRLF.
-fn newline(source: &str) -> &'static str {
-    if source.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    }
 }
 
 /// `source` with the default custom folder filled in. The line naming it
@@ -168,7 +158,7 @@ fn fill(source: &str, dirs: &Dirs) -> String {
         _ => source
             .lines()
             .filter(|line| !line.contains(DEFAULT_CUSTOM_DIR))
-            .map(|line| format!("{line}{}", newline(source)))
+            .map(|line| format!("{line}\n"))
             .collect(),
     }
 }
