@@ -14,6 +14,10 @@ use crate::spec::{Budget, Config, LogConfig, StreamName, TuiConfig};
 const FILE: [&str; 2] = ["synth", "config.lua"];
 /// The custom folder under the data directory.
 const CUSTOM: [&str; 2] = ["synth", "custom"];
+/// The folder for the definition file under the data directory.
+const META: [&str; 2] = ["synth", "meta"];
+/// The definition file's name in [`META`].
+const META_FILE: &str = "config.lua";
 /// The debug log under the state directory.
 const LOG: [&str; 2] = ["synth", "log.jsonl"];
 /// The live log under the runtime directory.
@@ -107,6 +111,9 @@ fn under(dir: PathBuf, parts: &[&str]) -> PathBuf {
 /// commented out at its default. Generated from the options list, as
 /// `mise run config:generate` writes it.
 const TEMPLATE: &str = include_str!("../../lua/config.lua");
+/// The LuaLS definition file for `config.lua`. Generated from the options
+/// list, as `mise run config:generate` writes it.
+const DEFINITIONS: &str = include_str!("../../lua/meta/config.lua");
 /// Stands in for the default custom folder in [`TEMPLATE`]'s comment.
 const DEFAULT_CUSTOM_DIR: &str = "{default}";
 
@@ -223,6 +230,23 @@ pub fn log_path() -> Option<PathBuf> {
 /// `None` when the environment names none, and always on Windows.
 pub fn socket_path() -> Option<PathBuf> {
     Dirs::current().runtime().map(|dir| under(dir, &SOCKET))
+}
+
+/// Writes the definition file to `$XDG_DATA_HOME/synth/meta/`, else
+/// `~/.local/share/synth/meta/`, or `%APPDATA%\synth\meta\` on Windows,
+/// and returns that folder. `None` when the environment names none.
+pub fn install_definitions() -> Result<Option<PathBuf>, Error> {
+    install_definitions_in(&Dirs::current())
+}
+
+fn install_definitions_in(dirs: &Dirs) -> Result<Option<PathBuf>, Error> {
+    let Some(folder) = dirs.data().map(|dir| under(dir, &META)) else {
+        return Ok(None);
+    };
+    std::fs::create_dir_all(&folder).map_err(|error| Error::io("creating", &folder, error))?;
+    let path = folder.join(META_FILE);
+    std::fs::write(&path, DEFINITIONS).map_err(|error| Error::io("writing", &path, error))?;
+    Ok(Some(folder))
 }
 
 /// The file's source, or `None` when there is no file.
@@ -484,6 +508,9 @@ fn settings(table: &mlua::Table) -> Result<Config, Error> {
     })
 }
 
+mod luarc;
 #[cfg(test)]
 mod tests;
 mod write;
+
+pub use luarc::{library_line, luarc, Luarc};

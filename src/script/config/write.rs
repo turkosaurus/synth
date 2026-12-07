@@ -1,6 +1,7 @@
 //! `config.lua` written from the ordered list of options in
 //! `lua/config/options.lua`: each setting the user set live, every other
-//! one commented out with its default and comment.
+//! one commented out with its default and comment. The LuaLS definition
+//! file comes from the same list.
 
 use std::collections::BTreeMap;
 
@@ -9,6 +10,16 @@ use super::{field, Error, DEFAULT_CUSTOM_DIR};
 /// Every option, in the order the file presents them.
 const OPTIONS: &str = include_str!("../../../lua/config/options.lua");
 pub(super) const OPTIONS_NAME: &str = "config/options.lua (built in)";
+
+/// The class `config.lua` returns, as the definition file names it.
+const CLASS: &str = "synth.Config";
+
+/// The definition file's first lines. It is installed over on every run.
+#[cfg(test)]
+const META_HEADER: [&str; 2] = [
+    "---@meta",
+    "-- The fields of config.lua, for the language server. synth rewrites this file.",
+];
 
 const HEADER: [&str; 2] = [
     "-- Optional settings for this machine, evaluated when program starts.",
@@ -125,6 +136,7 @@ pub(super) fn write(
         out.push_str(line);
         out.push_str(eol);
     }
+    out.push_str(&format!("---@type {CLASS}{eol}"));
     out.push_str("return {");
     out.push_str(eol);
     let literal = literal(lua)?;
@@ -132,6 +144,58 @@ pub(super) fn write(
     out.push('}');
     out.push_str(eol);
     Ok(out)
+}
+
+/// The LuaLS definition file: a `---@class` per table of options, each
+/// option a `---@field` with its comment, lines ending in `eol`. Only
+/// `mise run config:generate` writes it; synth installs the checked-in copy.
+#[cfg(test)]
+pub(super) fn meta(lua: &mlua::Lua, eol: &str) -> Result<String, Error> {
+    let mut classes = Vec::new();
+    class(&options(lua)?, CLASS, &mut classes)?;
+    let mut out = String::new();
+    for line in META_HEADER {
+        out.push_str(line);
+        out.push_str(eol);
+    }
+    for (name, fields) in classes {
+        out.push_str(&format!("{eol}---@class {name}{eol}"));
+        for field in fields {
+            out.push_str(&field);
+            out.push_str(eol);
+        }
+    }
+    Ok(out)
+}
+
+/// Appends `name`'s class to `classes` after the classes its fields name.
+/// A class several tables share is written once.
+#[cfg(test)]
+fn class(
+    options: &mlua::Table,
+    name: &str,
+    classes: &mut Vec<(String, Vec<String>)>,
+) -> mlua::Result<()> {
+    if classes.iter().any(|(written, _)| written == name) {
+        return Ok(());
+    }
+    let mut fields = Vec::new();
+    for option in options.sequence_values::<mlua::Table>() {
+        let option = option?;
+        let key: String = option.get(1)?;
+        let (kind, comment) = match option.get::<mlua::Value>(2)? {
+            mlua::Value::Table(inner) => {
+                let kind: String = option.get("class")?;
+                class(&inner, &kind, classes)?;
+                (kind, option.get::<Option<String>>("comment")?)
+            }
+            _ => (option.get(3)?, Some(option.get(4)?)),
+        };
+        let comment = comment.map(|c| format!(" {c}")).unwrap_or_default();
+        fields.push(format!("---@field {key}? {kind}{comment}"));
+    }
+    classes.push((name.to_string(), fields));
+    Ok(())
 }
 
 fn block(

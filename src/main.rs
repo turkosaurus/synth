@@ -1,7 +1,7 @@
 use anyhow::Context;
 use clap::{CommandFactory, Parser, Subcommand};
 use std::io::IsTerminal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -319,6 +319,8 @@ fn gating() -> Gating {
 /// there is no file, then checks what was saved. An out-of-date file is
 /// rebuilt from the template first if the user agrees, or `yes` is set; a
 /// file that does not load is opened as it is, and its error reported.
+/// Every run installs the LuaLS definition file and points `.luarc.json`
+/// at it.
 fn edit_config(yes: bool) -> anyhow::Result<ExitCode> {
     let path = script::config_path()
         .context("no config directory: set XDG_CONFIG_HOME or HOME, or APPDATA on Windows")?;
@@ -337,6 +339,9 @@ fn edit_config(yes: bool) -> anyhow::Result<ExitCode> {
             std::fs::write(&path, rebuilt).with_context(|| format!("write {}", path.display()))?;
             println!("added newer options to {}", path.display());
         }
+    }
+    if let Some(folder) = script::install_definitions()? {
+        load_definitions(&path, &folder, yes)?;
     }
 
     open_in_editor(&path)?;
@@ -363,6 +368,57 @@ fn ask_rebuild() -> anyhow::Result<bool> {
     }
     Ok(view::prompt::confirm(
         view::prompt::REBUILD,
+        &mut std::io::stdin().lock(),
+        &mut std::io::stdout(),
+    )?)
+}
+
+/// Writes `.luarc.json` beside `config` so the language server loads the
+/// definition file in `folder`, or adds `folder` to one there if the user
+/// agrees, or `yes` is set. Otherwise it prints the line to add.
+fn load_definitions(config: &Path, folder: &Path, yes: bool) -> anyhow::Result<()> {
+    let path = config.with_file_name(".luarc.json");
+    let write = |source: String| {
+        std::fs::write(&path, source).with_context(|| format!("write {}", path.display()))
+    };
+    let by_hand = || {
+        println!(
+            "to load synth's definitions, add to {}:\n  {}",
+            path.display(),
+            script::library_line(folder)
+        );
+    };
+    match script::luarc(&path, folder) {
+        Ok(script::Luarc::Loads) => {}
+        Ok(script::Luarc::Missing(source)) => {
+            write(source)?;
+            println!("wrote {}", path.display());
+        }
+        Ok(script::Luarc::Lacks(source)) => {
+            if yes || ask_luarc(folder)? {
+                write(source)?;
+                println!("added {} to {}", folder.display(), path.display());
+            } else {
+                by_hand();
+            }
+        }
+        // the file is the user's to fix; config.lua still opens
+        Err(error) => {
+            eprintln!("error: {:#}", anyhow::Error::new(error));
+            by_hand();
+        }
+    }
+    Ok(())
+}
+
+/// Whether to add the definitions folder to `.luarc.json`. No one at a
+/// terminal to answer is no.
+fn ask_luarc(folder: &Path) -> anyhow::Result<bool> {
+    if !std::io::stdin().is_terminal() {
+        return Ok(false);
+    }
+    Ok(view::prompt::confirm(
+        &view::prompt::luarc(folder),
         &mut std::io::stdin().lock(),
         &mut std::io::stdout(),
     )?)

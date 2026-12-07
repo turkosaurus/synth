@@ -75,7 +75,7 @@ run = "cargo run -- check lua/example.lua || { echo '::error file=lua/example.lu
 ### GENERATE ###
 
 [tasks."config:generate"]
-description = "write lua/config.lua from lua/config/options.lua"
+description = "write lua/config.lua and lua/meta/config.lua from lua/config/options.lua"
 run = "cargo test --lib script::config::tests::generate -- --ignored --exact"
 
 
