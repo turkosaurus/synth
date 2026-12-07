@@ -63,6 +63,15 @@ pub fn overwrite(
 pub const REBUILD: &str =
     "Prior values will be kept, formatting and comments will be lost. Continue? [y/N]";
 
+/// What `synth config` asks when the `.luarc.json` beside `config.lua`
+/// does not name `folder`, which holds the definition file.
+pub fn luarc(folder: &Path) -> String {
+    format!(
+        ".luarc.json here doesn't load synth's definitions; add {} to it? [y/N]",
+        folder.display()
+    )
+}
+
 /// Asks `question` until answered y or n. Enter alone, or the end of
 /// input, is no.
 pub fn confirm(

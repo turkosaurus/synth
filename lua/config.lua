@@ -1,5 +1,6 @@
 -- Optional settings for this machine, evaluated when program starts.
 -- Uncomment a line to change it; a commented line shows the default.
+---@type synth.Config
 return {
 	version = "0.18.0", -- the release that last changed this file
 	-- buffer_frames = 0, -- audio callback frames (0: system default)

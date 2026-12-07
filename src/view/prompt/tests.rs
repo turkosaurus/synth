@@ -64,3 +64,11 @@ fn confirm_asks_again_then_the_end_of_input_is_no() {
         "Prior values will be kept, formatting and comments will be lost. Continue? [y/N] "
     ));
 }
+
+#[test]
+fn luarc_names_the_folder() {
+    assert_eq!(
+        luarc(Path::new("/d/synth/meta")),
+        ".luarc.json here doesn't load synth's definitions; add /d/synth/meta to it? [y/N]"
+    );
+}

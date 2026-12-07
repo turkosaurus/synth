@@ -21,6 +21,7 @@ Lua defines not only configuration, but provides functions to the Rust audio eng
 | [`example.lua`](./example.lua) | test validator and example |
 | [`config/options.lua`](./config/options.lua) | every `config.lua` option in order: key, default, type, comment |
 | [`config.lua`](./config.lua) | what `synth config` writes: every option commented out at its default; generated from `config/options.lua` by `mise run config:generate` |
+| [`meta/config.lua`](./meta/config.lua) | LuaLS definitions for `config.lua`, installed by `synth config` to `synth/meta/` in the data directory; generated with `config.lua` |
 | [`custom/`](./custom) | starters and guides written by `synth custom` |
 
 ## terms
