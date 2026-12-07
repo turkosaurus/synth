@@ -16,11 +16,12 @@ $script = Join-Path (Split-Path $PSScriptRoot) 'install.ps1'
 # each line install.ps1 and `synth install` printed
 $out = @([IO.File]::ReadAllText($script) | Invoke-Expression)
 $out
-$line = @($out -match '^installed synth .* to (.+)$')
+$line = @($out -match '^synth installed to (.+)$')
 if ($line.Count -eq 0) {
     Fail 'install.ps1 printed no install line'
 }
-$exe = ($line[0] -replace '^installed synth .* to ', '').Trim()
+$dir = ($line[0] -replace '^synth installed to ', '').Trim()
+$exe = Join-Path $dir 'synth.exe'
 
 $version = & $exe --version
 $version

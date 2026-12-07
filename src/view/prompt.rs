@@ -1,6 +1,7 @@
-//! The question `synth custom` asks about an edited copy of a built-in
-//! that has a newer default. Reads and writes through any `BufRead` and
-//! `Write`, so a test can answer it.
+//! Questions for the user: the one `synth custom` asks about an edited
+//! copy of a built-in that has a newer default, and a yes-or-no one.
+//! Reads and writes through any `BufRead` and `Write`, so a test can
+//! answer them.
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -54,6 +55,29 @@ pub fn overwrite(
                 output,
                 "answer y to overwrite, n to keep yours, or d to see the difference"
             )?,
+        }
+    }
+}
+
+/// Asks `question`, where an empty answer is yes; anything unrecognised
+/// asks again. The end of input is no, since no one is there to answer.
+pub fn confirm(
+    question: &str,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) -> io::Result<bool> {
+    loop {
+        write!(output, "{question} [Y/n] ")?;
+        output.flush()?;
+        let mut answer = String::new();
+        if input.read_line(&mut answer)? == 0 {
+            writeln!(output)?;
+            return Ok(false);
+        }
+        match answer.trim().to_ascii_lowercase().as_str() {
+            "" | "y" | "yes" => return Ok(true),
+            "n" | "no" => return Ok(false),
+            _ => writeln!(output, "answer y or n")?,
         }
     }
 }
