@@ -1,5 +1,8 @@
--- expect: envelope: expected an envelope, got a keyboard made at {file}:4
--- expect-variant: Error::WrongKind { what: "envelope", expected: "envelope", got: "keyboard", .. }
-local synth = require("synth")
+-- expect: play[1].instruments.a.envelope: expected an envelope, got a keyboard made at {file}:3
+-- expect-variant: Error::WrongKind { what: "play[1].instruments.a.envelope", expected: "envelope", got: "keyboard", .. }
 local keys = synth.input.keyboard({})
-return synth.instrument({ envelope = keys })
+return synth.scene({
+	play = { synth.sequence({ instruments = { a = synth.instrument({
+		envelope = keys,
+	}) } }) },
+})

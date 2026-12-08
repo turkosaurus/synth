@@ -4,7 +4,7 @@ Plain data between [`script`](../script) and [`audio`](../audio). Names no other
 
 | file | purpose |
 | --- | --- |
-| [`patch.rs`](./patch.rs) | `Patch`: everything a loaded file becomes |
+| [`scene.rs`](./scene.rs) | `Scene`: everything a loaded file becomes |
 | [`instrument.rs`](./instrument.rs) | `Instrument` and its checks, `Event`, `Timeline`, `Freqs` |
 | [`keymap.rs`](./keymap.rs) | key to note |
 | [`filter.rs`](./filter.rs) | filter request and its report |
@@ -13,11 +13,11 @@ Plain data between [`script`](../script) and [`audio`](../audio). Names no other
 
 ```mermaid
 classDiagram
-    Patch *-- Timeline
-    Patch *-- Keymap
-    Patch *-- Filter
-    Patch *-- Freqs
-    Patch *-- Report
+    Scene *-- Timeline
+    Scene *-- Keymap
+    Scene *-- Filter
+    Scene *-- Freqs
+    Scene *-- Report
     Timeline *-- Instrument
     Timeline *-- Event
     Report *-- Diagnostic

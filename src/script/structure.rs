@@ -1,4 +1,4 @@
-//! The shape of a patch as its constructors built it.
+//! The shape of a scene as its constructors built it.
 //!
 //! Every constructor stamps the table it returns with its kind and the line
 //! that called it, on the table's metatable so `pairs()` never sees them.
@@ -37,6 +37,8 @@ enum Expect {
     One(&'static str),
     /// a table of named values, each of this kind
     MapOf(&'static str),
+    /// a list of values, each of this kind
+    ListOf(&'static str),
     /// a plain table whose named fields each hold their own kind
     Fields(&'static [(&'static str, &'static str)]),
 }
@@ -47,17 +49,18 @@ fn expected(parent: &str, key: &str) -> Option<Expect> {
         ("instrument", "oscillator") => Expect::One("osc"),
         ("osc", "position_mod") => Expect::One("lfo"),
         ("filter", "cutoff_mod") => Expect::One("lfo"),
-        ("instrument" | "sequence", "input") => Expect::Fields(&[("keyboard", "keyboard")]),
-        ("instrument" | "sequence", "filter") => Expect::One("filter"),
+        ("scene", "play") => Expect::ListOf("sequence"),
+        ("scene", "input") => Expect::Fields(&[("keyboard", "keyboard")]),
+        ("scene", "filter") => Expect::One("filter"),
         ("sequence", "instruments") => Expect::MapOf("instrument"),
         _ => return None,
     })
 }
 
-/// `instruments.tri.envelope`, or `the patch` for the root.
+/// `play[1].instruments.tri.envelope`, or `the scene` for the root.
 fn name(path: &str) -> &str {
     if path.is_empty() {
-        "the patch"
+        "the scene"
     } else {
         path
     }
@@ -79,40 +82,28 @@ fn check(table: &mlua::Table, kind: &'static str, path: &str) -> Result<(), Erro
     }
 }
 
-/// Fields an instrument may hold only as the patch's root, which reads them.
-/// Anywhere else they would load and be ignored.
-const ROOT_ONLY: [&str; 3] = [field::INPUT, field::TUNING, field::FILTER];
-
-fn root_only(table: &mlua::Table, path: &str, at: &str) -> Result<(), Error> {
-    for key in ROOT_ONLY {
-        if !table.raw_get::<mlua::Value>(key)?.is_nil() {
-            return Err(Error::RootOnly {
-                what: path.to_string(),
-                field: key,
-                at: at.to_string(),
-            });
-        }
-    }
-    Ok(())
-}
-
-/// Walks the patch from its root and returns every stamped table, sorted by
-/// path. Fails on a root that is not an instrument or a sequence, on a field
-/// holding the wrong kind, and on a cycle.
+/// Walks the scene from its root and returns every stamped table, sorted by
+/// path. Fails on a root that is not a scene, on a field holding the wrong
+/// kind, and on a cycle.
 pub(super) fn walk(root: &mlua::Table, source: &str) -> Result<Vec<Node>, Error> {
     match stamp(root)? {
-        Some(found) if matches!(found.kind.as_str(), "instrument" | "sequence") => {}
+        Some(found) if found.kind == "scene" => {}
         Some(found) => {
+            // a tail call, as below
+            let at = match found.at.as_str() {
+                super::BUILT_IN => source.to_string(),
+                _ => found.at,
+            };
             return Err(Error::RootKind {
                 got: found.kind,
-                at: found.at,
-            })
+                at,
+            });
         }
         None => return Err(Error::RootPlainTable),
     }
     let mut nodes = Vec::new();
     visit(root, String::new(), &mut Vec::new(), &mut nodes)?;
-    // `return synth.sequence({...})` is a tail call, which drops the patch's
+    // `return synth.scene({...})` is a tail call, which drops the file's
     // own frame before the constructor runs, so the root names its file
     if let Some(root) = nodes.iter_mut().find(|node| node.path.is_empty()) {
         if root.at == super::BUILT_IN {
@@ -140,9 +131,6 @@ fn visit(
 
     let found = stamp(table)?;
     if let Some(found) = &found {
-        if found.kind == "instrument" && !path.is_empty() {
-            root_only(table, &path, &found.at)?;
-        }
         nodes.push(Node {
             path: path.clone(),
             kind: found.kind.clone(),
@@ -177,6 +165,21 @@ fn visit(
                             other => format!("{child_path}[{other:?}]"),
                         };
                         match value {
+                            mlua::Value::Table(entry) => check(&entry, kind, &entry_path)?,
+                            other => {
+                                return Err(Error::NotATable {
+                                    what: entry_path,
+                                    expected: kind,
+                                    got: other.type_name(),
+                                })
+                            }
+                        }
+                    }
+                }
+                Some(Expect::ListOf(kind)) => {
+                    for (i, value) in child.sequence_values::<mlua::Value>().enumerate() {
+                        let entry_path = format!("{child_path}[{}]", i + 1);
+                        match value? {
                             mlua::Value::Table(entry) => check(&entry, kind, &entry_path)?,
                             other => {
                                 return Err(Error::NotATable {

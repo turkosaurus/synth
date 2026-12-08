@@ -24,17 +24,17 @@ struct Args {
 enum Commands {
     /// Diagnose the environment, config, and built-in copies
     Doctor,
-    /// Lint a patch without touching the terminal, for scripts and CI
+    /// Lint a scene without touching the terminal, for scripts and CI
     Check {
-        /// patch to lint
+        /// scene to lint
         path: PathBuf,
         /// sample rate to bake at; envelope lengths depend on it
         #[arg(long, default_value_t = 48000)]
         rate: u32,
     },
-    /// Play a sequence through the default output device
+    /// Play a scene's sequences through the default output device
     Play { path: PathBuf },
-    /// Play live from the keyboard; without a path, the default instrument
+    /// Play live from the keyboard; without a path, the default scene
     Tui { path: Option<PathBuf> },
     /// Open config.lua in $VISUAL or $EDITOR, creating it if needed
     Config,
@@ -458,12 +458,12 @@ fn editor(visual: Option<String>, editor: Option<String>) -> Vec<String> {
     chosen.split_whitespace().map(str::to_string).collect()
 }
 
-/// Bakes a patch and reports it; fails when the patch has warnings.
+/// Bakes a scene and reports it; fails when the scene has warnings.
 fn lint(path: &std::path::Path, rate: u32) -> anyhow::Result<ExitCode> {
     let config = script::config()?;
-    let patch = script::load(path, rate, config.custom_dir.as_deref())?;
-    view::report::patch(path, &patch, rate);
-    if patch.clean() {
+    let scene = script::load(path, rate, config.custom_dir.as_deref())?;
+    view::report::scene(path, &scene, rate);
+    if scene.clean() {
         Ok(ExitCode::SUCCESS)
     } else {
         Ok(ExitCode::FAILURE)
@@ -474,23 +474,22 @@ fn play(path: &std::path::Path, config: &synth::spec::Config) -> anyhow::Result<
     let output = audio::open(config.buffer_frames)?;
     let (sample_rate, channels) = (output.sample_rate, output.channels);
 
-    let patch = script::load(path, sample_rate, config.custom_dir.as_deref())?;
-    // only a sequence has a bpm
-    if patch.bpm <= 0.0 {
+    let scene = script::load(path, sample_rate, config.custom_dir.as_deref())?;
+    if scene.timeline.events.is_empty() {
         anyhow::bail!(
-            "{} is an instrument, not a sequence: play it with `synth tui {}`, \
-             or put it in a sequence",
+            "{} has no notes to play: play it by hand with `synth tui {}`, \
+             or give its scene a sequence in `play`",
             path.display(),
             path.display(),
         );
     }
-    let notes = patch.timeline.events.len();
+    let notes = scene.timeline.events.len();
     let player = audio::Player::new(
-        audio::Feed::Timeline(patch.timeline),
-        patch.freqs,
+        audio::Feed::Timeline(scene.timeline),
+        scene.freqs,
         sample_rate as f32,
     )
-    .with_filter(patch.filter);
+    .with_filter(scene.filter);
     let seconds = player.total_samples() as f64 / sample_rate as f64;
 
     let stats = Arc::new(audio::Stats::default());

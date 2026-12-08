@@ -1,6 +1,6 @@
 -- The one way every constructor builds its value: the caller's fields, then
 -- a deep copy of each default left out, stamped with its kind and where it
--- was made. Not part of `require("synth")`; the constructors use it.
+-- was made. Not part of `synth`; the constructors use it.
 
 -- Tables are copied all the way down, so no two values share a default and
 -- editing one changes no other. A copied table keeps its metatable, so a

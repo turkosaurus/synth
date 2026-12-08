@@ -1,3 +1,8 @@
 -- expect: `waveforms` is empty; give at least one
-local synth = require("synth")
-return synth.instrument({ oscillator = synth.osc({ waveforms = {} }) })
+return synth.scene({
+	play = {
+		synth.sequence({ instruments = { a = synth.instrument({
+			oscillator = synth.osc({ waveforms = {} }),
+		}) } }),
+	},
+})

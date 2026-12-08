@@ -1,4 +1,4 @@
-/// Why a patch failed to load. Each variant names where in the patch it
+/// Why a scene failed to load. Each variant names where in the scene it
 /// failed, so a caller can match on the reason and still print the place.
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
@@ -59,27 +59,15 @@ pub enum Error {
     },
 
     #[error(
-        "a patch must return an instrument or a sequence, got {} made at {at}",
+        "a file must return synth.scene({{…}}), got {} made at {at}",
         article(got)
     )]
     RootKind { got: String, at: String },
 
-    #[error(
-        "a patch must return synth.instrument({{…}}) or synth.sequence({{…}}), got a plain table"
-    )]
+    #[error("a file must return synth.scene({{…}}), got a plain table")]
     RootPlainTable,
 
-    #[error(
-        "{what}: `{field}` applies only to the patch's root; \
-         set it on the sequence (instrument made at {at})"
-    )]
-    RootOnly {
-        what: String,
-        field: &'static str,
-        at: String,
-    },
-
-    #[error("{what} contains itself; a patch cannot hold a cycle")]
+    #[error("{what} contains itself; a scene cannot hold a cycle")]
     Cycle { what: String },
 
     /// Lua's message follows as the source, as context would add it.
@@ -265,7 +253,7 @@ impl From<mlua::Error> for Error {
 }
 
 /// `error` with its traceback cut to frames in user Lua: a frame in C or
-/// in an embedded module names nothing a patch author can change.
+/// in an embedded module names nothing a scene author can change.
 pub(super) fn trimmed(error: mlua::Error) -> mlua::Error {
     match error {
         mlua::Error::RuntimeError(message) => mlua::Error::RuntimeError(trim(&message)),

@@ -1,5 +1,7 @@
 -- A pattern of your own: a list of steps. A sequence uses it with
 --   patterns = { intro = require("patterns.example") }
+-- and a scene plays the sequence with
+--   return synth.scene({ play = { sequence } })
 -- Each step is one grid slot; an empty step is a rest.
 return {
 	{ note = 60 },

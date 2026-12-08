@@ -5,4 +5,6 @@ local custom = setmetatable({}, {
 	end,
 })
 print(custom, nil, true)
-return require("synth").instrument({})
+return synth.scene({
+	play = { synth.sequence({ instruments = { a = synth.instrument({}) } }) },
+})

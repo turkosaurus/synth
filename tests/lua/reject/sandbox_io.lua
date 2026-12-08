@@ -1,2 +1,2 @@
--- expect: {file}:2: attempt to index global 'io' (a nil value)
+-- expect: {file}:2: undefined variable 'io'
 return { io.popen("id") }

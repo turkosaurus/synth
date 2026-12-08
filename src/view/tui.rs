@@ -818,7 +818,7 @@ fn state(keymap: &Keymap, glance: &Glance, freqs: &Freqs, gating: Gating) -> Tab
     let dim = Style::new().fg(Color::DarkGray);
 
     let note = match glance.sounding {
-        // the patch's tuning defines frequency
+        // the scene's tuning defines frequency
         Some(note) => {
             let hz = freqs.hz(note).unwrap_or(0.0);
             (
@@ -856,7 +856,7 @@ fn state(keymap: &Keymap, glance: &Glance, freqs: &Freqs, gating: Gating) -> Tab
 
     let layout = match keymap.name.as_deref() {
         Some(name) => (name.to_string(), Style::new().fg(Color::Reset)),
-        // a patch supplying its own notes without a name
+        // a scene supplying its own notes without a name
         None => ("custom".to_string(), dim),
     };
 

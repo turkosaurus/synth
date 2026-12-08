@@ -1,7 +1,10 @@
 -- expect: step 1 names instrument `nope`, which is not defined
-local synth = require("synth")
-return synth.sequence({
+return synth.scene({
 	bpm = 60,
-	instruments = { a = synth.instrument({}) },
-	steps = { { note = 69, instrument = "nope" } },
+	play = {
+		synth.sequence({
+			instruments = { a = synth.instrument({}) },
+			steps = { { note = 69, instrument = "nope" } },
+		}),
+	},
 })

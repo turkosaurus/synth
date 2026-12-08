@@ -392,7 +392,7 @@ pub struct Player {
 struct Sweep {
     lfo: Lfo,
     spec: CutoffMod,
-    /// Hz, as the patch wrote it
+    /// Hz, as the scene wrote it
     base: f32,
 }
 

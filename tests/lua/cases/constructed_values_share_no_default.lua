@@ -1,4 +1,3 @@
-local synth = require("synth")
 local first = synth.input.keyboard({})
 first.layout.notes.a = 0
 first.stop[1] = "q"
@@ -10,4 +9,6 @@ local bass = synth.instrument({})
 bass.envelope.attack = 999
 assert(synth.instrument({}).envelope.attack ~= 999, "envelope shared")
 assert(getmetatable(bass.envelope).kind == "envelope", "stamp lost")
-return synth.instrument({})
+return synth.scene({
+	play = { synth.sequence({ instruments = { a = synth.instrument({}) } }) },
+})

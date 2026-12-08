@@ -1,4 +1,4 @@
-//! A filter as plain data: what a patch asks for, and what `check`
+//! A filter as plain data: what a scene asks for, and what `check`
 //! reports about it. `audio::fx` turns a [`Filter`] into a running filter.
 
 use super::Lfo;
@@ -63,7 +63,7 @@ pub const MIN_CUTOFF: f32 = 10.0;
 /// Highest cutoff as a share of the sample rate. `tan` diverges at 0.5.
 pub const MAX_CUTOFF: f32 = 0.49;
 
-/// What `check` shows about a patch's filter, in the units Lua used.
+/// What `check` shows about a scene's filter, in the units Lua used.
 #[derive(Debug)]
 pub struct FilterReport {
     /// the constructor's name, e.g. `low_shelf`

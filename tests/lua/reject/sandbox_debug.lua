@@ -1,2 +1,2 @@
--- expect: {file}:2: attempt to index global 'debug' (a nil value)
+-- expect: {file}:2: undefined variable 'debug'
 return { debug.getregistry() }

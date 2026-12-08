@@ -1,6 +1,5 @@
--- An effect of your own. A patch uses it with
---   filter = require("effects.example")
-local synth = require("synth")
+-- An effect of your own. A scene uses it with
+--   return synth.scene({ filter = require("effects.example") })
 
 return synth.filter.lowpass({
 	cutoff = 1200, -- Hz

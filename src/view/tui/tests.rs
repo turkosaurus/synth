@@ -184,11 +184,11 @@ fn help_lists_the_controls_and_no_notes() {
 #[test]
 fn help_reads_quit_off_every_shipped_layout() {
     for layout in ["qwerty", "qwertz", "azerty", "dvorak", "colemak"] {
-        let patch = crate::script::tests::with_keyboard(&format!(
+        let scene = crate::script::tests::with_keyboard(&format!(
             "synth.input.keyboard({{ layout = synth.input.keyboard.{layout} }})"
         ))
         .unwrap();
-        let lines: Vec<String> = help(&patch.keymap).iter().map(Line::to_string).collect();
+        let lines: Vec<String> = help(&scene.keymap).iter().map(Line::to_string).collect();
         assert!(
             lines.contains(&"quit          ctrl-q".to_string()),
             "{layout}: {lines:?}"

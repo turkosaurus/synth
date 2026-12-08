@@ -11,7 +11,7 @@ pub enum DiagnosticKind {
     Range,
     /// a field set where it has no effect
     Unused,
-    /// what a patch passed to `print`
+    /// what a scene passed to `print`
     Print,
 }
 
@@ -50,13 +50,13 @@ impl DiagnosticKind {
     }
 }
 
-/// Something the loader noticed about a patch that does not stop it loading.
+/// Something the loader noticed about a scene that does not stop it loading.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Diagnostic {
     pub kind: DiagnosticKind,
     pub message: String,
     /// `file:line` of the constructor that built the value it is about,
-    /// filled in once the patch's structure is known
+    /// filled in once the scene's structure is known
     pub at: Option<String>,
 }
 

@@ -221,16 +221,16 @@ fn an_lfo_repeats_every_period() {
 
 #[test]
 fn an_lfo_plays_a_lua_waveform_baked_like_an_oscillators() {
-    let patch = crate::script::load_source(
+    let scene = crate::script::load_source(
         r#"
-        local synth = require("synth")
-        return synth.instrument({ oscillator = synth.osc({ waveforms = { synth.wave.triangle } }) })
+        local a = synth.instrument({ oscillator = synth.osc({ waveforms = { synth.wave.triangle } }) })
+        return synth.scene({ play = { synth.sequence({ instruments = { a = a } }) } })
         "#,
-        "patch.lua",
+        "scene.lua",
         48000,
     )
     .unwrap();
-    let cycle = patch.timeline.instruments[0].wave().frame(0);
+    let cycle = scene.timeline.instruments[0].wave().frame(0);
     // one entry per sample, so a quarter cycle in is the triangle's peak
     let mut lfo = Lfo::new(1.0, cycle.len() as f32);
     let got: Vec<f32> = (0..cycle.len()).map(|_| lfo.next(cycle)).collect();

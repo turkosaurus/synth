@@ -1,5 +1,4 @@
--- expect: print 7 phase\t0
-local synth = require("synth")
+-- expect: print 6 phase\t0
 local printed = false
 local function wave(phase)
 	if not printed then
@@ -8,4 +7,12 @@ local function wave(phase)
 	end
 	return synth.wave.sine(phase)
 end
-return synth.instrument({ oscillator = synth.osc({ waveforms = { wave } }) })
+return synth.scene({
+	play = {
+		synth.sequence({
+			instruments = { a = synth.instrument({
+				oscillator = synth.osc({ waveforms = { wave } }),
+			}) },
+		}),
+	},
+})

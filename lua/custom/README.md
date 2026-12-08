@@ -1,6 +1,6 @@
 # custom
 
-Bootstrap for the custom folder. `synth custom` creates the directory with a subdirectory per patch kind, and writes each kind's `example.lua`, if empty (populated directories are skipped to persist user customizations).
+Bootstrap for the custom folder. `synth custom` creates the directory with a subdirectory per kind, and writes each kind's `example.lua`, if empty (populated directories are skipped to persist user customizations).
 
 | folder | holds |
 | --- | --- |
@@ -12,15 +12,21 @@ Bootstrap for the custom folder. `synth custom` creates the directory with a sub
 
 `custom_dir` in `config.lua` (`synth config` opens it) defaults to `$XDG_DATA_HOME/synth/custom` (or `%APPDATA%\synth\custom`) when unset or `""`. `synth custom --path` prints it.
 
+## synth
+
+Every file synth runs, scenes, `config.lua`, and the files here, sees `synth` as a global, as Neovim's Lua sees `vim`; no file requires it. Every other global is strict: reading a name nothing defined is an error at its line, and assigning one is an error that says to use `local`.
+
+A file synth plays returns `synth.scene({…})`: the tempo, the sequences it plays (`play`), and the scene's `input`, `tuning`, and `filter`.
+
 ## require
 
 `a.b` is `a/b.lua` or `a/b/init.lua`, so `require("instruments.bass")` finds `instruments/bass.lua`. Nothing resolves from the shell's working directory or the system's Lua folders.
 
-Every name, `synth` and `synth.*` included, is looked for in the patch's folder first, so a `synth/wave.lua` beside a patch replaces the built-in for that patch.
+Every name, `synth` and `synth.*` included, is looked for in the scene's folder first, so a `synth/wave.lua` beside a scene replaces the built-in for that scene.
 
 ```mermaid
 flowchart TD
-    require["require(name)"] --> song[the patch's folder]
+    require["require(name)"] --> song[the scene's folder]
     song -- not found --> builtin{a built-in name?}
     builtin -- yes --> edited{edited copy in synth/?}
     edited -- yes --> copy[the copy]
@@ -53,4 +59,4 @@ stateDiagram-v2
 
 ## guides
 
-`synth custom` also writes this `README.md`, an `AGENTS.md` for coding agents, and a `.luarc.json` that sets up lua-language-server for LuaJIT, to the folder's root. They follow the same rules as the built-in copies, with their own `.base.sha256` beside them.
+`synth custom` also writes this `README.md`, an `AGENTS.md` for coding agents, a `.luarc.json` that sets up lua-language-server for LuaJIT, and a `globals.lua` that declares `synth` to it, to the folder's root. They follow the same rules as the built-in copies, with their own `.base.sha256` beside them.

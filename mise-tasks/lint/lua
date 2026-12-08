@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="lua-language-server on lua/ and tests/lua/, once per runtime; any warning fails"
 
-# Patches run on LuaJIT everywhere it runs; 
+# Scenes run on LuaJIT everywhere it runs; 
 # Lua 5.4 is kept passing for microcontroller targets 
 
 set -euo pipefail
@@ -12,7 +12,10 @@ trap 'rm -f "$config"' EXIT
 
 failed=0
 for runtime in LuaJIT 'Lua 5.4'; do
-  printf '{"runtime.version": "%s"}' "$runtime" >"$config"
+  # synth sets `synth` in every file it runs; lint:lsp checks it typed,
+  # with tests/lua/lsp/, whose cases are flagged on purpose
+  printf '{"runtime.version": "%s", "diagnostics.globals": ["synth"], "workspace.ignoreDir": ["lsp"]}' \
+    "$runtime" >"$config"
   echo "lua-language-server: $runtime"
   for dir in lua tests/lua; do
     if ! lua-language-server --check "$dir" --configpath="$config"; then

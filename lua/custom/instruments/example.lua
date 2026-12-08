@@ -1,7 +1,7 @@
--- An instrument of your own. A patch uses it with
---   instruments = { lead = require("instruments.example") }
+-- An instrument of your own. A scene uses it with
+--   local lead = synth.sequence({ instruments = { lead = require("instruments.example") } })
+--   return synth.scene({ play = { lead } })
 -- Copy this file to start another; the name is what require takes.
-local synth = require("synth")
 
 -- a waveform is any function from phase (0 to 1) to a sample (-1 to 1);
 -- one that ends where it starts wraps without a click

@@ -1,6 +1,4 @@
 -- expect: missing-fields
-local synth = require("synth")
-
-return synth.instrument({
+return synth.scene({
 	filter = synth.filter.lowpass({ resonance = 0.2 }),
 })

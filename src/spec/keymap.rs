@@ -27,7 +27,7 @@ pub(crate) enum Key {
 #[derive(Clone)]
 pub(crate) struct Keymap {
     pub notes: HashMap<char, u8>,
-    /// The layout's name, if the patch gave one.
+    /// The layout's name, if the scene gave one.
     pub name: Option<String>,
     pub octave_up: Vec<Key>,
     pub octave_down: Vec<Key>,

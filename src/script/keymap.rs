@@ -33,7 +33,7 @@ struct KeyboardConfig {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Layout {
-    /// Absent when a patch writes its own `notes` without naming them.
+    /// Absent when a scene writes its own `notes` without naming them.
     #[serde(default)]
     name: Option<String>,
     /// Character to MIDI note. A float survives here so the range check

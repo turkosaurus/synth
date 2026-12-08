@@ -1,6 +1,6 @@
 -- A tuning is a function from MIDI note number to Hz. Rust bakes it into a
 -- table for every note, so any function works: equal temperament below, or a
--- patch's own just intonation, cents table, or non-octave scale.
+-- scene's own just intonation, cents table, or non-octave scale.
 ---@alias synth.Tuning fun(note: integer): number
 
 local tuning = {}

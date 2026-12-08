@@ -1,5 +1,5 @@
 //! Time for one audio callback: `fill` for 1, 8, and 32 voices, sustaining
-//! with and without the patch's filter, and live with a note released and
+//! with and without the scene's filter, and live with a note released and
 //! one started each callback. Throughput is in frames, so criterion's
 //! elements per second is frames per second. Time drifts with the
 //! machine's clock and load; `instructions.rs` counts the same work.

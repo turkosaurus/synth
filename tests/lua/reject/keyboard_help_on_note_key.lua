@@ -1,4 +1,6 @@
 -- expect: keyboard.layout plays note 74 on 'q', which keyboard.layout.help also binds
 -- q plays a note on qwerty
-local synth = require("synth")
-return synth.instrument({ input = { keyboard = synth.input.keyboard({ help = { "q" } }) } })
+return synth.scene({
+	input = { keyboard = synth.input.keyboard({ help = { "q" } }) },
+	play = { synth.sequence({ instruments = { a = synth.instrument({}) } }) },
+})

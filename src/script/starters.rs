@@ -1,6 +1,6 @@
-//! One example patch per kind, written into an empty kind folder so a new
-//! custom folder opens with something to copy. The files are the user's
-//! once written: a folder holding any `.lua` file gets nothing.
+//! One example file per custom kind, written into an empty kind folder,
+//! so a new custom folder opens with something to copy. The files are the
+//! user's once written: a folder holding any `.lua` file gets nothing.
 
 use std::fs;
 use std::path::Path;

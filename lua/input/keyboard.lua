@@ -208,7 +208,7 @@ keyboard.colemak = keyboard.grid({ template = keyboard.templates.colemak })
 ---@field help? string[]
 defaults = {
 	-- `{ name, notes, octave_up, octave_down, help }`, where `notes` maps
-	-- each character to a MIDI note. Rust reads only this table, so a patch
+	-- each character to a MIDI note. Rust reads only this table, so a scene
 	-- may write its own. `help` may be empty. `octave_up`, `octave_down`, and
 	-- `help` given on the keyboard itself replace the layout's.
 	layout = keyboard.qwerty,

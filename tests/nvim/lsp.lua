@@ -9,13 +9,14 @@ local function fail(message)
 	failures[#failures + 1] = message
 end
 
--- A patch written for the probe, removed at the end: line and column are
+-- A scene written for the probe, removed at the end: line and column are
 -- 0-based, as LSP counts them.
 local probe = custom .. "/probe.lua"
 local lines = {
-	"local synth = require('synth')",
+	"local scene = synth.scene({})",
 	"local env = synth.envelope({  })",
 	"local cut = synth.filter.",
+	"local new = synth.",
 }
 vim.fn.writefile(lines, probe)
 
@@ -93,6 +94,14 @@ ok, result = ask("textDocument/completion", 2, 25, function(r)
 end)
 if not ok then
 	fail("completion after synth.filter. does not offer every filter")
+end
+
+-- `synth` is a global, typed without a require
+ok = ask("textDocument/completion", 3, 18, function(r)
+	return labels(r).scene ~= nil
+end)
+if not ok then
+	fail("completion after the global synth. does not offer scene")
 end
 
 client:stop(true)

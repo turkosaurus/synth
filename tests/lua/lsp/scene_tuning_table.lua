@@ -1,6 +1,4 @@
 -- expect: assign-type-mismatch
-local synth = require("synth")
-
-return synth.instrument({
+return synth.scene({
 	tuning = { reference_hz = 432 },
 })

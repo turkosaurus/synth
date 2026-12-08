@@ -108,7 +108,11 @@ fn a_missing_file_reads_as_none() {
 
 #[test]
 fn a_config_runs_in_the_sandbox() {
-    let config = resolve(Some(("return { queue = os and 32 or 64 }", "test"))).unwrap();
+    let config = resolve(Some((
+        "return { queue = rawget(_G, 'os') and 32 or 64 }",
+        "test",
+    )))
+    .unwrap();
     assert_eq!(config.queue, 64);
 }
 
@@ -418,4 +422,10 @@ fn a_config_that_does_not_run_is_matched_by_variant() {
         matches!(&error, Error::ReturnNotATable { what, got: "integer" } if what == "test"),
         "{error}"
     );
+}
+
+#[test]
+fn a_config_sees_synth_as_a_global() {
+    let source = "return { queue = synth.scene and 32 or 64 }";
+    assert_eq!(resolve(Some((source, "test"))).unwrap().queue, 32);
 }
