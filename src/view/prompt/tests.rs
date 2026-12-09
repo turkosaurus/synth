@@ -40,3 +40,24 @@ fn an_unknown_answer_asks_again() {
 fn no_answer_keeps_the_copy() {
     assert_eq!(ask("").0, Choice::Keep);
 }
+
+fn confirmed(answers: &str) -> (bool, String) {
+    let mut output = Vec::new();
+    let yes = confirm("go?", &mut answers.as_bytes(), &mut output).unwrap();
+    (yes, String::from_utf8(output).unwrap())
+}
+
+#[test]
+fn confirm_takes_enter_as_yes() {
+    assert!(confirmed("\n").0);
+    assert!(confirmed("Y\n").0);
+    assert!(!confirmed("no\n").0);
+    assert!(!confirmed("").0, "no one to answer");
+}
+
+#[test]
+fn confirm_asks_again_on_an_unknown_answer() {
+    let (yes, output) = confirmed("maybe\ny\n");
+    assert!(yes);
+    assert_eq!(output, "go? [Y/n] answer y or n\ngo? [Y/n] ");
+}

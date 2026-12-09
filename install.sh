@@ -71,4 +71,10 @@ fi
 if ! tar -xzf "$tmp/$asset" -C "$tmp"; then
     fail "cannot unpack $asset"
 fi
-"$tmp/$bin" install "$@"
+# under curl | bash stdin is this script, so synth reads the terminal to
+# ask about PATH; /dev/tty exists without one but will not open
+if (: </dev/tty) 2>/dev/null; then
+    "$tmp/$bin" install "$@" </dev/tty
+else
+    "$tmp/$bin" install "$@"
+fi

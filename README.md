@@ -14,7 +14,7 @@ A real-time Rust digital instrument and audio workstation configured and driven 
 
 ### Linux[^requires]/MacOS
 
-[`install.sh`](./install.sh) downloads and verifies the latest stable release, installing it to `$XDG_BIN_HOME`, or `~/.local/bin`[^manager].
+[`install.sh`](./install.sh) downloads and verifies the latest stable release, installing it to `$XDG_BIN_HOME`, or `~/.local/bin`[^manager]. When that folder is not on PATH, it offers to add it to your shell's profile; `synth install --yes` adds it without asking.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/turkosaurus/synth/main/install.sh | bash
