@@ -234,12 +234,29 @@ fn tell_adds_to_the_profile_on_enter() {
 }
 
 #[test]
-fn tell_with_yes_adds_without_asking() {
+fn yes_answers_with_or_without_a_terminal() {
+    assert_eq!(consent(true, true), Consent::Given);
+    assert_eq!(consent(true, false), Consent::Given);
+    assert_eq!(consent(false, true), Consent::Ask);
+    assert_eq!(consent(false, false), Consent::Absent);
+}
+
+#[test]
+fn tell_with_yes_adds_without_reading_input() {
     let home = scratch("tell-yes");
     let (output, profile) = told(&home, false, Consent::Given, "n\n");
-    assert!(output.contains("added; open a new terminal"), "{output}");
-    assert!(output.ends_with("  ~/.local/bin/synth tui\n"), "{output}");
-    assert!(!profile.is_empty());
+    assert_eq!(
+        output,
+        "synth installed to ~/.local/bin\n\
+         ~/.local/bin not in $PATH. Add it to ~/.zshrc? [Y/n] y\n\
+         added; open a new terminal to use it\n\
+         To launch into play, run:\n  ~/.local/bin/synth tui\n"
+    );
+    let line = format!(
+        r#"export PATH="{}:$PATH""#,
+        home.join(".local/bin").display()
+    );
+    assert_eq!(profile, format!("{line}\n"), "the typed n is never read");
     let _ = fs::remove_dir_all(&home);
 }
 

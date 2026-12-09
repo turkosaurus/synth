@@ -156,7 +156,7 @@ fn location(dir: &Path, home: Option<&Path>, windows: bool) -> String {
 }
 
 /// How the PATH question gets its answer.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Consent {
     /// `--yes`
     Given,
@@ -164,6 +164,15 @@ enum Consent {
     Ask,
     /// no one to answer
     Absent,
+}
+
+/// `yes` answers the PATH question, with or without a terminal.
+fn consent(yes: bool, terminal: bool) -> Consent {
+    match (yes, terminal) {
+        (true, _) => Consent::Given,
+        (false, true) => Consent::Ask,
+        (false, false) => Consent::Absent,
+    }
 }
 
 /// Puts the install folder on PATH as `fix` says.
@@ -277,11 +286,7 @@ pub fn report(installed: &Installed, yes: bool) -> anyhow::Result<()> {
             config.as_deref(),
         )
     });
-    let consent = match (yes, std::io::stdin().is_terminal()) {
-        (true, _) => Consent::Given,
-        (false, true) => Consent::Ask,
-        (false, false) => Consent::Absent,
-    };
+    let consent = consent(yes, std::io::stdin().is_terminal());
     tell(
         &location(dir, home.as_deref(), cfg!(windows)),
         on_path,
