@@ -1,0 +1,15 @@
+query ($id: ID!, $endCursor: String) {
+  node(id: $id) {
+    ... on PullRequest {
+      projectItems(first: 100, after: $endCursor) { ...items }
+    }
+    ... on Issue {
+      projectItems(first: 100, after: $endCursor) { ...items }
+    }
+  }
+}
+
+fragment items on ProjectV2ItemConnection {
+  nodes { id project { number owner { ... on User { login } } } }
+  pageInfo { hasNextPage endCursor }
+}
