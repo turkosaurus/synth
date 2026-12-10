@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 #MISE description="set a PR's or issue's place on the project board after a GitHub event; run by project.yml"
 
-: "${OWNER:?}" "${PROJECT:?}" "${ACTION:?}" "${CONTENT:?}"
+: "${OWNER:?}" "${PROJECT:?}" "${ACTION:?}" "${CONTENT:?}" "${NUMBER:?}"
+
+kind=issue
+if [ "${IS_PR:-}" = true ]; then
+  kind=PR
+fi
 
 fail() {
   echo "::error title=project:update::$*"
@@ -20,6 +25,7 @@ remove() {
   if ! gh project item-delete "$PROJECT" --owner "$OWNER" --id "$ITEM"; then
     fail "could not remove $ITEM from the board"
   fi
+  echo "::notice title=project:update::$kind $NUMBER removed"
   exit 0
 }
 
@@ -61,3 +67,4 @@ fi
 if ! gh project item-edit --id "$ITEM" --project-id "$project" --field-id "$field" --single-select-option-id "$option"; then
   fail "could not set $ITEM's Status to $status"
 fi
+echo "::notice title=project:update::$kind $NUMBER → $status"
