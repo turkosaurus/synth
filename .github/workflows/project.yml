@@ -1,6 +1,6 @@
 name: project
 
-# pull_request_target, so a fork's PR is added too.
+# pull_request_target, so a collaborator's PR from a fork is added too.
 # It runs with this repository's secrets, so it checks out the base branch, never PR code.
 # GITHUB_TOKEN cannot write to a user-owned project,
 # so PROJECT_TOKEN is a fine-grained token with read and write access to Projects.
@@ -19,6 +19,10 @@ env:
 
 jobs:
   project:
+    # a job-level skip, so an outside PR never runs with PROJECT_TOKEN
+    if: >-
+      github.event_name == 'issues' ||
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
     runs-on: ubuntu-latest
     steps:
       - name: Check out
