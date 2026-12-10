@@ -1,0 +1,14 @@
+query ($id: ID!) {
+  node(id: $id) {
+    ... on PullRequest {
+      projectItems(first: 50) { ...items }
+    }
+    ... on Issue {
+      projectItems(first: 50) { ...items }
+    }
+  }
+}
+
+fragment items on ProjectV2ItemConnection {
+  nodes { id project { number owner { ... on User { login } } } }
+}

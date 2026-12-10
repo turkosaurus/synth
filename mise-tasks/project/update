@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+#MISE description="set a PR's or issue's place on the project board after a GitHub event; run by project.yml"
+#
+# Reads the event from the environment that project.yml sets:
+# OWNER, PROJECT, ACTION, ITEM, CONTENT, IS_PR, MERGED, REASON.
+set -euo pipefail
+
+: "${OWNER:?}" "${PROJECT:?}" "${ACTION:?}" "${CONTENT:?}"
+
+# add-to-project gives no item ID for content already on the board
+if [ -z "${ITEM:-}" ]; then
+  ITEM=$(gh api graphql -F id="$CONTENT" -F query=@"$(dirname "$0")/item.graphql" \
+    --jq ".data.node.projectItems.nodes[] | select(.project.number == $PROJECT and .project.owner.login == \"$OWNER\") | .id")
+fi
+
+if [ "$ACTION" != closed ]; then
+  if [ -z "$ITEM" ]; then
+    echo "::error title=project:update::PR is not on the board"
+    exit 1
+  fi
+  status="In progress"
+elif [ -z "$ITEM" ]; then
+  echo "::notice title=project:update::not on the board; left alone"
+  exit 0
+elif [ "$IS_PR" = true ] && [ "$MERGED" = true ]; then
+  status=Done
+elif [ "$IS_PR" = false ] && [ "$REASON" = completed ]; then
+  status=Done
+elif [ "$IS_PR" = true ] || [ "$REASON" = not_planned ]; then
+  gh project item-delete "$PROJECT" --owner "$OWNER" --id "$ITEM"
+  exit 0
+else
+  echo "::notice title=project:update::closed as $REASON; left alone"
+  exit 0
+fi
+
+project=$(gh project view "$PROJECT" --owner "$OWNER" --format json --jq .id)
+read -r field option < <(STATUS="$status" gh project field-list "$PROJECT" --owner "$OWNER" --format json \
+  --jq '.fields[] | select(.name == "Status") | "\(.id) \(.options[] | select(.name == env.STATUS) | .id)"')
+gh project item-edit --id "$ITEM" --project-id "$project" --field-id "$field" --single-select-option-id "$option"
