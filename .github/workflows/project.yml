@@ -41,6 +41,7 @@ jobs:
           ACTION: ${{ github.event.action }}
           ITEM: ${{ steps.add.outputs.itemId }}
           CONTENT: ${{ github.event.pull_request.node_id || github.event.issue.node_id }}
+          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
           IS_PR: ${{ github.event_name == 'pull_request_target' }}
           MERGED: ${{ github.event.pull_request.merged }}
           REASON: ${{ github.event.issue.state_reason }}
