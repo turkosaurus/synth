@@ -1,14 +1,20 @@
 name: board
 
-# Adds every PR, drafts included, to the project board as In progress, so
-# the board shows review order.
+# Keeps the project board's review order:
+# - a PR opened or reopened, drafts included, is added as In progress
+# - a merged PR, or an issue closed as completed, moves to Done
+# - a PR closed without merging, or an issue closed as not planned, is
+#   removed
+# A closed PR or issue that is not on the board is left alone.
 # pull_request_target, so a fork's PR is added too. It runs with this
 # repository's secrets, so it checks out no PR code.
 # GITHUB_TOKEN cannot write to a user-owned project; PROJECT_TOKEN is a
 # fine-grained token with read and write access to Projects.
 on:
   pull_request_target:
-    types: [opened, reopened]
+    types: [opened, reopened, closed]
+  issues:
+    types: [closed]
 
 permissions: {}
 
@@ -24,45 +30,73 @@ jobs:
       # PROJECT_TOKEN.
       - name: Add to the board
         id: add
+        if: github.event.action != 'closed'
         uses: actions/add-to-project@f2c1f1fa649a891be84948ea89b5dfba1526ef05 # v2.0.1
         with:
           project-url: https://github.com/users/${{ env.OWNER }}/projects/${{ env.PROJECT }}
           github-token: ${{ secrets.PROJECT_TOKEN }}
 
       # add-to-project gives no item ID for a PR already on the board, as a
-      # reopened one may be, so it is looked up from the PR.
-      - name: Set Status to In progress
+      # reopened one may be, so it is looked up from the PR or issue.
+      - name: Set Status
         env:
           GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          ACTION: ${{ github.event.action }}
           ITEM: ${{ steps.add.outputs.itemId }}
-          PR: ${{ github.event.pull_request.node_id }}
+          CONTENT: ${{ github.event.pull_request.node_id || github.event.issue.node_id }}
+          IS_PR: ${{ github.event_name == 'pull_request_target' }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          REASON: ${{ github.event.issue.state_reason }}
         run: |
           set -euo pipefail
           if [ -z "$ITEM" ]; then
-            # shellcheck disable=SC2016 # $pr is a GraphQL variable
-            ITEM=$(gh api graphql -F pr="$PR" -f query='
-              query($pr: ID!) {
-                node(id: $pr) {
+            # shellcheck disable=SC2016 # $id is a GraphQL variable
+            ITEM=$(gh api graphql -F id="$CONTENT" -f query='
+              query($id: ID!) {
+                node(id: $id) {
                   ... on PullRequest {
-                    projectItems(first: 50) {
-                      nodes { id project { number owner { ... on User { login } } } }
-                    }
+                    projectItems(first: 50) { ...items }
+                  }
+                  ... on Issue {
+                    projectItems(first: 50) { ...items }
                   }
                 }
+              }
+              fragment items on ProjectV2ItemConnection {
+                nodes { id project { number owner { ... on User { login } } } }
               }' --jq ".data.node.projectItems.nodes[]
                 | select(.project.number == $PROJECT
                   and .project.owner.login == \"$OWNER\")
                 | .id")
           fi
-          if [ -z "$ITEM" ]; then
-            echo "::error title=board::PR is not on the board"
-            exit 1
+
+          status=""
+          if [ "$ACTION" != closed ]; then
+            if [ -z "$ITEM" ]; then
+              echo "::error title=board::PR is not on the board"
+              exit 1
+            fi
+            status="In progress"
+          elif [ -z "$ITEM" ]; then
+            echo "::notice title=board::not on the board; left alone"
+            exit 0
+          elif [ "$IS_PR" = true ] && [ "$MERGED" = true ]; then
+            status=Done
+          elif [ "$IS_PR" = false ] && [ "$REASON" = completed ]; then
+            status=Done
+          elif [ "$IS_PR" = true ] || [ "$REASON" = not_planned ]; then
+            gh project item-delete "$PROJECT" --owner "$OWNER" --id "$ITEM"
+            exit 0
+          else
+            echo "::notice title=board::closed as $REASON; left alone"
+            exit 0
           fi
+
           project=$(gh project view "$PROJECT" --owner "$OWNER" \
             --format json --jq .id)
-          read -r field option < <(gh project field-list "$PROJECT" \
-            --owner "$OWNER" --format json --jq '.fields[]
+          read -r field option < <(STATUS="$status" gh project field-list \
+            "$PROJECT" --owner "$OWNER" --format json --jq '.fields[]
               | select(.name == "Status")
-              | "\(.id) \(.options[] | select(.name == "In progress") | .id)"')
+              | "\(.id) \(.options[] | select(.name == env.STATUS) | .id)"')
           gh project item-edit --id "$ITEM" --project-id "$project" \
             --field-id "$field" --single-select-option-id "$option"
