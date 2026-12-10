@@ -1,0 +1,47 @@
+name: project
+
+on:
+  pull_request_target:
+    types: [opened, reopened, closed]
+  issues:
+    types: [closed]
+
+permissions:
+  contents: read
+
+env:
+  OWNER: turkosaurus
+  PROJECT: 4
+
+jobs:
+  project:
+    # only collaborators, because PROJECT_TOKEN is used
+    if: >-
+      github.event_name == 'issues' ||
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # pinned to a commit, like a third-party action, since it runs with PROJECT_TOKEN
+      - name: Add to the board
+        id: add
+        if: github.event.action != 'closed'
+        uses: actions/add-to-project@f2c1f1fa649a891be84948ea89b5dfba1526ef05 # v2.0.1
+        with:
+          project-url: https://github.com/users/${{ env.OWNER }}/projects/${{ env.PROJECT }}
+          github-token: ${{ secrets.PROJECT_TOKEN }}
+
+      - name: Set Status
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          ACTION: ${{ github.event.action }}
+          ITEM: ${{ steps.add.outputs.itemId }}
+          CONTENT: ${{ github.event.pull_request.node_id || github.event.issue.node_id }}
+          IS_PR: ${{ github.event_name == 'pull_request_target' }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          REASON: ${{ github.event.issue.state_reason }}
+        run: mise-tasks/project/update

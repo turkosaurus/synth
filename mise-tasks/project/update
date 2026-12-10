@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+#MISE description="set a PR's or issue's place on the project board after a GitHub event; run by project.yml"
+
+: "${OWNER:?}" "${PROJECT:?}" "${ACTION:?}" "${CONTENT:?}"
+
+fail() {
+  echo "::error title=project:update::$*"
+  exit 1
+}
+
+# add-to-project leaves ITEM empty when the content is already on the board
+if [ -z "${ITEM:-}" ]; then
+  if ! ITEM=$(gh api graphql --paginate -F id="$CONTENT" -F query=@"$(dirname "$0")/item.graphql" \
+    --jq ".data.node.projectItems.nodes[] | select(.project.number == $PROJECT and .project.owner.login == \"$OWNER\") | .id"); then
+    fail "could not look up $CONTENT's board item"
+  fi
+fi
+
+remove() {
+  if ! gh project item-delete "$PROJECT" --owner "$OWNER" --id "$ITEM"; then
+    fail "could not remove $ITEM from the board"
+  fi
+  exit 0
+}
+
+if [ "$ACTION" != closed ]; then
+  if [ -z "$ITEM" ]; then
+    fail "PR is not on the board"
+  fi
+  status="In progress"
+elif [ -z "$ITEM" ]; then
+  echo "::notice title=project:update::not on the board; left alone"
+  exit 0
+elif [ "$IS_PR" = true ]; then
+  if [ "$MERGED" != true ]; then
+    remove
+  fi
+  status=Done
+else
+  case "$REASON" in
+  completed) status=Done ;;
+  not_planned | duplicate) remove ;;
+  *)
+    echo "::notice title=project:update::closed as $REASON; left alone"
+    exit 0
+    ;;
+  esac
+fi
+
+if ! project=$(gh project view "$PROJECT" --owner "$OWNER" --format json --jq .id); then
+  fail "could not read project $OWNER/$PROJECT"
+fi
+if ! ids=$(STATUS="$status" gh project field-list "$PROJECT" --owner "$OWNER" --format json \
+  --jq '.fields[] | select(.name == "Status") | "\(.id) \(.options[] | select(.name == env.STATUS) | .id)"'); then
+  fail "could not read project $OWNER/$PROJECT's fields"
+fi
+read -r field option <<<"$ids"
+if [ -z "$option" ]; then
+  fail "project $OWNER/$PROJECT has no Status option \"$status\""
+fi
+if ! gh project item-edit --id "$ITEM" --project-id "$project" --field-id "$field" --single-select-option-id "$option"; then
+  fail "could not set $ITEM's Status to $status"
+fi
