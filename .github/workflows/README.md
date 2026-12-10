@@ -5,7 +5,7 @@
 | [`test.yml`](./test.yml) | every push to main and every PR: Linux in full, then macOS and Windows |
 | [`test-platform.yml`](./test-platform.yml) | Rust tests, update tests, and clippy on one platform; called by `test.yml` |
 | [`bench.yml`](./bench.yml) | when Rust, Lua, or Cargo files change: on each merge to main and daily, committing a result to `benches/results/`; on PRs ready for review, the PR benched once, compared with main's last result in a comment, and failing on a regression; required by main's ruleset |
-| [`project.yml`](./project.yml) | keeps the [project board](https://github.com/users/turkosaurus/projects/4) current: every PR opened or reopened, drafts and forks included, added as In progress; a merged PR or an issue closed as completed moved to Done; a PR closed without merging or an issue closed as not planned removed; needs the `PROJECT_TOKEN` secret |
+| [`project.yml`](./project.yml) | keeps the [project board](https://github.com/users/turkosaurus/projects/4) current: every PR opened or reopened, drafts and forks included, added as In progress; a merged PR or an issue closed as completed moved to Done; a PR closed without merging or an issue closed as not planned or duplicate removed; needs the `PROJECT_TOKEN` secret |
 | [`release.yml`](./release.yml) | a GitHub release for every push to main: stable when Cargo.toml bumps to X.Y.Z, a prerelease otherwise; then `install.ps1` end to end on Windows |
 
 ```mermaid

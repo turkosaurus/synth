@@ -1,13 +1,9 @@
 name: project
 
-# Keeps the project board's review order:
-# - a PR opened or reopened, drafts included, is added as In progress
-# - a merged PR, or an issue closed as completed, moves to Done
-# - a PR closed without merging, or an issue closed as not planned, is removed
-# pull_request_target, so a fork's PR is added too. It runs with this
-# repository's secrets, so it checks out the base branch, never PR code.
-# GITHUB_TOKEN cannot write to a user-owned project, so PROJECT_TOKEN is a
-# fine-grained token with read and write access to Projects.
+# pull_request_target, so a fork's PR is added too.
+# It runs with this repository's secrets, so it checks out the base branch, never PR code.
+# GITHUB_TOKEN cannot write to a user-owned project,
+# so PROJECT_TOKEN is a fine-grained token with read and write access to Projects.
 on:
   pull_request_target:
     types: [opened, reopened, closed]
@@ -30,8 +26,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Pinned to a commit, like a third-party action, since it runs with
-      # PROJECT_TOKEN.
+      # pinned to a commit, like a third-party action, since it runs with PROJECT_TOKEN
       - name: Add to the board
         id: add
         if: github.event.action != 'closed'
