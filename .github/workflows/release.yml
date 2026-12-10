@@ -135,12 +135,21 @@ jobs:
       - name: Package ${{ matrix.target }}
         shell: bash
         run: |
-          set -euo pipefail
+          fail() {
+            echo "::error title=package ${{ matrix.target }}::$*"
+            exit 1
+          }
           dir=target/${{ matrix.target }}/release
           if [ "$RUNNER_OS" = Windows ]; then bin=synth.exe; else bin=synth; fi
-          mkdir pkg
-          cp "$dir/$bin" LICENSE THIRD-PARTY-NOTICES.txt pkg/
-          tar -czf synth-${{ matrix.target }}.tar.gz -C pkg .
+          if ! mkdir pkg; then
+            fail "cannot make pkg/"
+          fi
+          if ! cp "$dir/$bin" LICENSE THIRD-PARTY-NOTICES.txt pkg/; then
+            fail "cannot copy $bin and its notices to pkg/"
+          fi
+          if ! tar -czf synth-${{ matrix.target }}.tar.gz -C pkg .; then
+            fail "cannot pack synth-${{ matrix.target }}.tar.gz"
+          fi
 
       - name: Upload ${{ matrix.target }}
         uses: actions/upload-artifact@v7

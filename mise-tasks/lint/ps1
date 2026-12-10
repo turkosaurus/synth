@@ -2,7 +2,6 @@
 #MISE description="PSScriptAnalyzer on install.ps1 and tests/; any warning fails, skipped without pwsh"
 
 # Contributors without pwsh still pass `mise run lint`; CI must not skip.
-set -euo pipefail
 
 scripts=(install.ps1 tests/winstall.ps1)
 

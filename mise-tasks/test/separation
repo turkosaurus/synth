@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 #MISE description="lua stays in script.rs and script/, cpal stays in audio/device.rs and audio/device/, crossterm stays in view/ and terminal.rs, spec/ depends on none of them, view widgets use only core, alloc, ratatui, and crate::approx"
-set -euo pipefail
+
+fail() {
+    echo "::error title=test:separation::$*"
+    exit 1
+}
 
 failed=0
 
@@ -8,7 +12,12 @@ failed=0
 for rule in 'mlua:src/script(\.rs|/)' 'cpal:src/audio/device(\.rs|/)' 'crossterm:src/(view/|terminal\.rs)'; do
     name=${rule%%:*}
     allowed=${rule#*:}
-    if offenders=$(grep -rln "use $name\|$name::" src/ | grep -vE "^($allowed)"); then
+    # grep exits 1 when nothing matches, which passes; 2 is an error
+    found=$(grep -rln "use $name\|$name::" src/)
+    if [ $? -gt 1 ]; then
+        fail "cannot search src/ for $name"
+    fi
+    if offenders=$(grep -vE "^($allowed)" <<<"$found") && [ -n "$offenders" ]; then
         echo "::error title=test:separation::$name must stay in $allowed"
         echo "$name must stay in $allowed, found in:" >&2
         echo "$offenders" >&2
@@ -17,17 +26,24 @@ for rule in 'mlua:src/script(\.rs|/)' 'cpal:src/audio/device(\.rs|/)' 'crossterm
 done
 
 # spec is plain data between script and audio, so it names neither
-if offenders=$(grep -rlE "(crate|mlua|cpal)::" src/spec.rs src/spec/); then
+offenders=$(grep -rlE "(crate|mlua|cpal)::" src/spec.rs src/spec/)
+case $? in
+0)
     echo "spec must not depend on the rest of the crate, found in:" >&2
     echo "$offenders" >&2
     failed=1
-fi
+    ;;
+1) ;;
+*) fail "cannot search src/spec.rs and src/spec/" ;;
+esac
 
 # view widgets draw on an embedded display too: core, alloc, ratatui, and
 # the core-only crate::approx
 widgets=(src/view/scope.rs src/view/spectrum.rs)
 for widget in "${widgets[@]}"; do
-    body=$(sed '/^#\[cfg(test)\]/,$d' "$widget")
+    if ! body=$(sed '/^#\[cfg(test)\]/,$d' "$widget"); then
+        fail "cannot read $widget"
+    fi
     if grep -vE "^use crate::approx;$" <<<"$body" | grep -qE "std::|crate::|crossterm"; then
         echo "::error title=test:separation::$widget must use only core, alloc, ratatui, and crate::approx"
         echo "$widget must use only core, alloc, ratatui, and crate::approx" >&2

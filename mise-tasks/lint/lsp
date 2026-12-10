@@ -6,42 +6,58 @@
 # folder written by `synth custom`, where .luarc.json lets the language
 # server resolve `require("synth")` and read the annotations.
 
-set -euo pipefail
+fail() {
+  echo "::error title=lint:lsp::$*"
+  exit 1
+}
 
 scratch="$PWD/target/lsp"
 custom="$scratch/data/synth/custom"
 cases="$PWD/tests/lua/lsp"
 
-rm -rf "$custom/expect"
-mkdir "$custom/expect"
-cp "$cases"/*.lua "$custom/expect/"
+if ! rm -rf "$custom/expect"; then
+  fail "cannot clear $custom/expect"
+fi
+if ! mkdir "$custom/expect"; then
+  fail "cannot make $custom/expect"
+fi
+if ! cp "$cases"/*.lua "$custom/expect/"; then
+  fail "cannot copy the cases to $custom/expect"
+fi
 
 report="$scratch/check.json"
-rm -f "$report"
+if ! rm -f "$report"; then
+  fail "cannot clear $report"
+fi
 # exits nonzero when anything is found, which the cases always are
 lua-language-server --check "$custom" --checklevel=Warning \
   --check_format=json --check_out_path="$report" \
-  --logpath="$scratch/log" >/dev/null || true
+  --logpath="$scratch/log" >/dev/null
 if [[ ! -f $report ]]; then
-  echo "::error title=lint:lsp::lua-language-server wrote no report"
-  exit 1
+  fail "lua-language-server wrote no report"
 fi
 
 # file name, then each diagnostic code found in it
-found=$(jq -r 'to_entries[]
+if ! found=$(jq -r 'to_entries[]
   | "\(.key | sub("^file://"; "")) \([.value[].code] | unique | join(","))"' \
-  "$report")
+  "$report"); then
+  fail "cannot read $report"
+fi
 
 failed=0
 for path in "$cases"/*.lua; do
   name=$(basename "$path")
-  expected=$(sed -n '1s/^-- expect: //p' "$path")
+  if ! expected=$(sed -n '1s/^-- expect: //p' "$path"); then
+    fail "cannot read $path"
+  fi
   if [[ -z $expected ]]; then
     echo "::error file=tests/lua/lsp/$name,title=lint:lsp::the first line must be \`-- expect: <code>\`"
     failed=1
     continue
   fi
-  codes=$(awk -v file="$custom/expect/$name" '$1 == file { print $2 }' <<<"$found")
+  if ! codes=$(awk -v file="$custom/expect/$name" '$1 == file { print $2 }' <<<"$found"); then
+    fail "cannot match $name in the report"
+  fi
   if [[ $codes != "$expected" ]]; then
     echo "::error file=tests/lua/lsp/$name,title=lint:lsp::expected $expected, got ${codes:-nothing}"
     failed=1
@@ -55,7 +71,9 @@ while read -r file codes; do
   failed=1
 done <<<"$found"
 
-rm -rf "$custom/expect"
+if ! rm -rf "$custom/expect"; then
+  fail "cannot clear $custom/expect"
+fi
 
 if ! nvim --headless --clean -l tests/nvim/lsp.lua "$custom"; then
   echo "::error file=tests/nvim/lsp.lua,title=lint:lsp::Neovim did not see the annotations"

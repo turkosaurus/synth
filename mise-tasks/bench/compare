@@ -15,7 +15,11 @@
 #   runs in ways no interval catches, so trust instructions first
 #
 # The tables go to stdout, and inside Actions to the job summary as well.
-set -euo pipefail
+
+fail() {
+    echo "::error title=bench:compare::$*"
+    exit 1
+}
 
 results=benches/results
 # percent more instructions than the earlier result that counts as a regression
@@ -23,8 +27,7 @@ REGRESSION=${BENCH_REGRESSION:-5}
 regressed=0
 new=${1:-$(find "$results" -name '*.toml' | sort | tail -1)}
 if [ -z "$new" ]; then
-    echo "::error title=bench:compare::no results in $results; run mise run bench"
-    exit 1
+    fail "no results in $results; run mise run bench"
 fi
 
 field() { yq -p toml -oy "$1" "$2"; }
@@ -54,13 +57,21 @@ cases() {
 
 # the case NAME's fields in an earlier file
 lookup() {
-    cases "$1" "$2" "$3" | awk -F'\t' -v n="$4" '$1 == n { $1 = ""; print substr($0, 2) }'
+    local rows
+    if ! rows=$(cases "$1" "$2" "$3"); then
+        return 1
+    fi
+    awk -F'\t' -v n="$4" '$1 == n { $1 = ""; print substr($0, 2) }' <<<"$rows"
 }
 
 label() { echo "\`$(field .run.commit "$1")\` ($(basename "$1" .toml))"; }
 
 instructions() {
+    local rows
     [ "$(field 'has("instructions")' "$new")" = true ] || return 0
+    if ! rows=$(cases instructions .value.per_frame "$new"); then
+        fail "cannot read $new"
+    fi
     echo "#### instructions per frame"
     echo
     if [ -z "$old_count" ]; then
@@ -68,9 +79,10 @@ instructions() {
         echo
         echo "| case | instructions |"
         echo "| --- | --- |"
-        cases instructions .value.per_frame "$new" | while IFS=$'\t' read -r name n; do
+        while IFS=$'\t' read -r name n; do
+            [ -n "$name" ] || continue
             echo "| $name | $n |"
-        done
+        done <<<"$rows"
         echo
         return
     fi
@@ -78,9 +90,12 @@ instructions() {
     echo
     echo "| case | before | after | change |"
     echo "| --- | --- | --- | --- |"
-    # read from a substitution, not a pipe, so the loop can set $regressed
+    # read from a string, not a pipe, so the loop can set $regressed
     while IFS=$'\t' read -r name n; do
-        before=$(lookup instructions .value.per_frame "$old_count" "$name")
+        [ -n "$name" ] || continue
+        if ! before=$(lookup instructions .value.per_frame "$old_count" "$name"); then
+            fail "cannot read $old_count"
+        fi
         if [ -z "$before" ]; then
             echo "| $name | | $n | new case |"
             continue
@@ -95,12 +110,15 @@ instructions() {
             regressed=1
         fi
         echo "| $name | $before | $n | $change |"
-    done < <(cases instructions .value.per_frame "$new")
+    done <<<"$rows"
     echo
 }
 
 timing() {
-    local fields='.value.per_frame_ns, .value.low_ns / .value.frames, .value.high_ns / .value.frames'
+    local rows fields='.value.per_frame_ns, .value.low_ns / .value.frames, .value.high_ns / .value.frames'
+    if ! rows=$(cases time "$fields" "$new"); then
+        fail "cannot read $new"
+    fi
     echo "#### time per frame (ns)"
     echo
     if [ -z "$old_time" ]; then
@@ -108,17 +126,22 @@ timing() {
         echo
         echo "| case | ns |"
         echo "| --- | --- |"
-        cases time "$fields" "$new" | while IFS=$'\t' read -r name ns _ _; do
+        while IFS=$'\t' read -r name ns _ _; do
+            [ -n "$name" ] || continue
             echo "| $name | $ns |"
-        done
+        done <<<"$rows"
         return
     fi
     echo "Against $(label "$old_time")."
     echo
     echo "| case | before | after | change |"
     echo "| --- | --- | --- | --- |"
-    cases time "$fields" "$new" | while IFS=$'\t' read -r name ns low high; do
-        read -r before blow bhigh < <(lookup time "$fields" "$old_time" "$name") || true
+    while IFS=$'\t' read -r name ns low high; do
+        [ -n "$name" ] || continue
+        if ! row=$(lookup time "$fields" "$old_time" "$name"); then
+            fail "cannot read $old_time"
+        fi
+        read -r before blow bhigh <<<"$row"
         if [ -z "${before:-}" ]; then
             echo "| $name | | $ns | new case |"
             continue
@@ -128,7 +151,7 @@ timing() {
             else printf "within noise"
         }')
         echo "| $name | $before | $ns | $change |"
-    done
+    done <<<"$rows"
 }
 
 report() {
@@ -145,6 +168,11 @@ report() {
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     report | tee -a "$GITHUB_STEP_SUMMARY"
+    status=("${PIPESTATUS[@]}")
+    if [ "${status[1]}" != 0 ]; then
+        fail "cannot write the job summary"
+    fi
+    exit "${status[0]}"
 else
     report
 fi

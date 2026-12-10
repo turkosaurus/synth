@@ -3,7 +3,6 @@
 
 # Windows only, and it installs the published release, not this checkout's
 # build, so release.yml runs it once per release rather than per PR.
-set -euo pipefail
 
 if [ "${OS:-}" != Windows_NT ]; then
   echo "test:winstall: skipped, not Windows"

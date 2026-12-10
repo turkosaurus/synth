@@ -14,13 +14,20 @@
 #
 # Extra args go to criterion, such as dry/8 or --quick; the instruction
 # count always runs every case.
-set -euo pipefail
 
 results=benches/results
 criterion=target/criterion/callback
 gungraun=target/gungraun/synth/instructions/render
 
-mkdir -p target "$results"
+# stderr, since stdout carries only the saved file's path
+fail() {
+    echo "::error title=bench::$*" >&2
+    exit 1
+}
+
+if ! mkdir -p target "$results"; then
+    fail "cannot make target and $results"
+fi
 
 # Runs at the same time would collect each other's output. The lock holds
 # its start time, so one left by a killed run is ignored after 30 minutes.
@@ -32,23 +39,25 @@ if ! take; then
     if [[ $started =~ ^[0-9]+$ ]]; then
         age=$(($(date -u +%s) - started))
         if [ "$age" -lt "$stale" ]; then
-            echo "::error title=bench::another run started $((age / 60)) minutes ago; it holds $lock, which is ignored after $((stale / 60)) minutes"
-            exit 1
+            fail "another run started $((age / 60)) minutes ago; it holds $lock, which is ignored after $((stale / 60)) minutes"
         fi
         echo "ignoring $lock from $((age / 60)) minutes ago" >&2
     else
         echo "ignoring $lock, which holds no start time" >&2
     fi
-    rm -f "$lock"
+    if ! rm -f "$lock"; then
+        fail "cannot remove $lock"
+    fi
     if ! take; then
-        echo "::error title=bench::another run took $lock just now"
-        exit 1
+        fail "another run took $lock just now"
     fi
 fi
 
 # both tools keep every case they have measured, so only output newer than
 # this marker comes from this run
-marker=$(mktemp target/bench-start.XXXXXX)
+if ! marker=$(mktemp target/bench-start.XXXXXX); then
+    fail "cannot make a start marker in target"
+fi
 trap 'rm -f "$marker" "$lock"' EXIT
 
 # stdout carries only the saved file's path, so `file=$(mise run bench)`
@@ -57,10 +66,14 @@ echo "running automated benchmarks..." >&2
 # one plain line per case: criterion's own "improved" and "regressed" judge
 # time against its last run, which on a laptop mostly measures the clock;
 # bench:compare does the comparing
-cargo bench --bench render -- --output-format bencher "$@" >&2
+if ! cargo bench --bench render -- --output-format bencher "$@" >&2; then
+    fail "the render benchmark failed"
+fi
 if command -v valgrind >/dev/null; then
     echo "counting instructions..." >&2
-    cargo bench --bench instructions -- --save-summary=json >&2
+    if ! cargo bench --bench instructions -- --save-summary=json >&2; then
+        fail "the instruction count failed"
+    fi
 else
     echo "valgrind is not installed, so instructions are not counted" >&2
 fi
@@ -71,7 +84,10 @@ file="$results/$(stamp %Y%m%d-%H%M%S).toml"
 
 cpu=""
 if [ -r /proc/cpuinfo ]; then
-    cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)
+    if ! cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo); then
+        fail "cannot read /proc/cpuinfo"
+    fi
+    cpu=${cpu%%$'\n'*}
 elif command -v sysctl >/dev/null; then
     cpu=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || true)
 fi
@@ -88,15 +104,29 @@ if [ -n "$(git status --porcelain --untracked-files=no -- . ":!$results")" ]; th
     dirty=true
 fi
 
-timed=$(find "$criterion" -path '*/new/estimates.json' -newer "$marker" 2>/dev/null | sort -V)
-counted=$(find "$gungraun" -name summary.json -newer "$marker" 2>/dev/null | sort -V)
+if ! timed=$(find "$criterion" -path '*/new/estimates.json' -newer "$marker" 2>/dev/null); then
+    fail "no case ran, so nothing was saved"
+fi
+timed=$(sort -V <<<"$timed")
+counted=""
+if command -v valgrind >/dev/null; then
+    if ! counted=$(find "$gungraun" -name summary.json -newer "$marker" 2>/dev/null); then
+        fail "the instruction count wrote nothing to $gungraun"
+    fi
+    counted=$(sort -V <<<"$counted")
+fi
 if [ -z "$timed" ]; then
-    echo "::error title=bench::no case ran, so nothing was saved"
-    exit 1
+    fail "no case ran, so nothing was saved"
 fi
 
+# a partial result is never left behind
+abandon() {
+    rm -f "$file"
+    fail "$@"
+}
+
 frames=""
-{
+if ! {
     echo "[run]"
     echo "time = $(stamp %Y-%m-%dT%H:%M:%SZ)"
     echo "commit = $(quote "$(git rev-parse --short HEAD)")"
@@ -116,10 +146,15 @@ frames=""
         dir=$(dirname "$(dirname "$estimates")") # .../callback/dry/8
         voices=$(basename "$dir")
         variant=$(basename "$(dirname "$dir")")
-        frames=$(yq -p json -oy '.throughput.Elements' "$dir/new/benchmark.json")
-        read -r mean low high < <(yq -p json -o tsv \
+        if ! frames=$(yq -p json -oy '.throughput.Elements' "$dir/new/benchmark.json"); then
+            abandon "cannot read $dir/new/benchmark.json"
+        fi
+        if ! row=$(yq -p json -o tsv \
             '[.mean.point_estimate, .mean.confidence_interval.lower_bound, .mean.confidence_interval.upper_bound]' \
-            "$estimates")
+            "$estimates"); then
+            abandon "cannot read $estimates"
+        fi
+        read -r mean low high <<<"$row"
         echo
         echo "[time.$variant.$voices]"
         printf 'mean_ns = %.0f\nlow_ns = %.0f\nhigh_ns = %.0f\n' "$mean" "$low" "$high"
@@ -129,10 +164,15 @@ frames=""
 
     # every case plays the same callback size, which criterion recorded
     for summary in $counted; do
-        id=$(yq -p json -oy '.id' "$summary") # dry_8
-        read -r count cycles < <(yq -p json -o tsv \
+        if ! id=$(yq -p json -oy '.id' "$summary"); then # dry_8
+            abandon "cannot read $summary"
+        fi
+        if ! row=$(yq -p json -o tsv \
             '.profiles[] | select(.tool == "Callgrind") | .data.total.metrics
-                | [.Ir.values.new, .EstimatedCycles.values.new]' "$summary")
+                | [.Ir.values.new, .EstimatedCycles.values.new]' "$summary"); then
+            abandon "cannot read $summary"
+        fi
+        read -r count cycles <<<"$row"
         echo
         echo "[instructions.${id%_*}.${id##*_}]"
         echo "count = $count"
@@ -140,13 +180,13 @@ frames=""
         echo "frames = $frames"
         awk -v c="$count" -v f="$frames" 'BEGIN { printf "per_frame = %.1f\n", c / f }'
     done
-} >"$file"
+} >"$file"; then
+    abandon "cannot write $file"
+fi
 
 # read it back, so a file that is not valid TOML is never left behind
 if ! yq -p toml -o json '.' "$file" >/dev/null; then
-    rm -f "$file"
-    echo "::error title=bench::the result was not valid TOML, so nothing was saved"
-    exit 1
+    abandon "the result was not valid TOML, so nothing was saved"
 fi
 
 echo "benchmark saved $file" >&2
