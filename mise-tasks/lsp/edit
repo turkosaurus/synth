@@ -5,11 +5,12 @@
 # The folder is kept between runs, and each run refreshes the copies that
 # have not been edited.
 
-set -euo pipefail
-
 custom="$PWD/target/lsp/data/synth/custom"
 editor="${VISUAL:-${EDITOR:-nvim}}"
-cd "$custom"
+if ! cd "$custom"; then
+  echo "::error title=lsp:edit::cannot enter $custom"
+  exit 1
+fi
 echo "custom folder: $custom"
 # word splitting is wanted: an editor may come with flags, as `code -w`
 # shellcheck disable=SC2086

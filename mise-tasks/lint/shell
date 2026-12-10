@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 #MISE description="shellcheck on every shell file task; any finding fails"
-set -euo pipefail
 
 files=()
 while IFS= read -r file; do

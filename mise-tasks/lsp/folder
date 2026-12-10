@@ -5,12 +5,16 @@
 # The user's own config and custom folder are left alone: synth reads
 # both from XDG folders under target/lsp.
 
-set -euo pipefail
+fail() {
+  echo "::error title=lsp:folder::$*"
+  exit 1
+}
 
 scratch="$PWD/target/lsp"
-mkdir -p "$scratch"
+if ! mkdir -p "$scratch"; then
+  fail "cannot make $scratch"
+fi
 if ! XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data" \
   cargo run -q -- custom --sync </dev/null; then
-  echo "::error title=lsp:folder::synth custom failed"
-  exit 1
+  fail "synth custom failed"
 fi

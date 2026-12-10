@@ -8,7 +8,6 @@
 # $XDG_BIN_HOME or ~/.local/bin. Arguments are passed to `synth install`.
 # Needs bash 3.2 or later (macOS ships 3.2), curl, tar, and sha256sum or
 # shasum.
-set -euo pipefail
 
 repo=turkosaurus/synth
 api="https://api.github.com/repos/$repo/releases/latest"
@@ -32,7 +31,9 @@ Darwin/arm64) target=$darwin_arm64 ;;
 esac
 asset="$asset_prefix$target$asset_suffix"
 
-tmp=$(mktemp -d)
+if ! tmp=$(mktemp -d); then
+    fail "cannot make a temporary folder"
+fi
 trap 'rm -rf "$tmp"' EXIT
 
 # HTTPS only, redirects included
@@ -45,13 +46,17 @@ if ! get -o "$tmp/release.json" "$api"; then
 fi
 
 # the API prints one key per line, and an asset's name comes before its digest
-tag=$(sed -n 's/^  "tag_name": "\(.*\)",$/\1/p' "$tmp/release.json")
-want=$(awk -v asset="$asset" '
+if ! tag=$(sed -n 's/^  "tag_name": "\(.*\)",$/\1/p' "$tmp/release.json"); then
+    fail "cannot read the latest release's tag"
+fi
+if ! want=$(awk -v asset="$asset" '
     $0 ~ "\"name\": \"" asset "\"" { found = 1 }
     found && /"digest": "sha256:/ {
         sub(/.*"sha256:/, ""); sub(/".*/, ""); print; exit
     }
-' "$tmp/release.json")
+' "$tmp/release.json"); then
+    fail "cannot read the latest release's digests"
+fi
 [ -n "$tag" ] || fail "the latest release has no tag"
 [ -n "$want" ] || fail "$tag has no sha256 digest for $asset"
 
@@ -60,15 +65,21 @@ if ! get -o "$tmp/$asset" "$downloads/$tag/$asset"; then
 fi
 
 if command -v sha256sum >/dev/null; then
-    got=$(sha256sum "$tmp/$asset" | cut -d' ' -f1)
+    sum=(sha256sum)
 elif command -v shasum >/dev/null; then
-    got=$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)
+    sum=(shasum -a 256)
 else
     fail "needs sha256sum or shasum to check the download"
 fi
+if ! line=$("${sum[@]}" "$tmp/$asset"); then
+    fail "cannot hash $asset"
+fi
+got=${line%% *}
 [ "$got" = "$want" ] || fail "$asset sha256 is $got, expected $want"
 
 if ! tar -xzf "$tmp/$asset" -C "$tmp"; then
     fail "cannot unpack $asset"
 fi
-"$tmp/$bin" install "$@"
+if ! "$tmp/$bin" install "$@"; then
+    fail "synth install failed"
+fi

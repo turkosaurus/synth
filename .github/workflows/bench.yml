@@ -101,9 +101,15 @@ jobs:
         id: bench
         if: steps.changed.outputs.run != 'false'
         run: |
-          set -o pipefail
-          file=$(mise run bench:record | tail -1)
-          echo "file=$file" >>"$GITHUB_OUTPUT"
+          if ! out=$(mise run bench:record); then
+            echo "::error title=bench::bench:record failed"
+            exit 1
+          fi
+          file=$(tail -1 <<<"$out")
+          if ! echo "file=$file" >>"$GITHUB_OUTPUT"; then
+            echo "::error title=bench::cannot write GITHUB_OUTPUT"
+            exit 1
+          fi
 
       # bench:compare writes the job summary itself; the copy kept here is
       # for the PR comment. A regression is held until the last step, so

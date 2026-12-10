@@ -4,8 +4,10 @@
 #
 # Not a test:* task, so `tests` does not run it: a full run takes about two
 # minutes. bench.yml runs record and compare as separate steps.
-set -euo pipefail
 
 dir=$(dirname "$0")
-file=$("$dir/record" "$@")
+if ! file=$("$dir/record" "$@"); then
+    echo "::error title=bench:run::bench:record failed"
+    exit 1
+fi
 exec "$dir/compare" "$file"
