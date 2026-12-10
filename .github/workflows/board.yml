@@ -1,0 +1,68 @@
+name: board
+
+# Adds every PR, drafts included, to the project board as In progress, so
+# the board shows review order.
+# pull_request_target, so a fork's PR is added too. It runs with this
+# repository's secrets, so it checks out no PR code.
+# GITHUB_TOKEN cannot write to a user-owned project; PROJECT_TOKEN is a
+# fine-grained token with read and write access to Projects.
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions: {}
+
+env:
+  OWNER: turkosaurus
+  PROJECT: 4
+
+jobs:
+  board:
+    runs-on: ubuntu-latest
+    steps:
+      # Pinned to a commit, like a third-party action, since it runs with
+      # PROJECT_TOKEN.
+      - name: Add to the board
+        id: add
+        uses: actions/add-to-project@f2c1f1fa649a891be84948ea89b5dfba1526ef05 # v2.0.1
+        with:
+          project-url: https://github.com/users/${{ env.OWNER }}/projects/${{ env.PROJECT }}
+          github-token: ${{ secrets.PROJECT_TOKEN }}
+
+      # add-to-project gives no item ID for a PR already on the board, as a
+      # reopened one may be, so it is looked up from the PR.
+      - name: Set Status to In progress
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          ITEM: ${{ steps.add.outputs.itemId }}
+          PR: ${{ github.event.pull_request.node_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ITEM" ]; then
+            # shellcheck disable=SC2016 # $pr is a GraphQL variable
+            ITEM=$(gh api graphql -F pr="$PR" -f query='
+              query($pr: ID!) {
+                node(id: $pr) {
+                  ... on PullRequest {
+                    projectItems(first: 50) {
+                      nodes { id project { number owner { ... on User { login } } } }
+                    }
+                  }
+                }
+              }' --jq ".data.node.projectItems.nodes[]
+                | select(.project.number == $PROJECT
+                  and .project.owner.login == \"$OWNER\")
+                | .id")
+          fi
+          if [ -z "$ITEM" ]; then
+            echo "::error title=board::PR is not on the board"
+            exit 1
+          fi
+          project=$(gh project view "$PROJECT" --owner "$OWNER" \
+            --format json --jq .id)
+          read -r field option < <(gh project field-list "$PROJECT" \
+            --owner "$OWNER" --format json --jq '.fields[]
+              | select(.name == "Status")
+              | "\(.id) \(.options[] | select(.name == "In progress") | .id)"')
+          gh project item-edit --id "$ITEM" --project-id "$project" \
+            --field-id "$field" --single-select-option-id "$option"
