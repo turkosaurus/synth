@@ -1,1 +1,1 @@
-return { io = io, os = os }
+return { io = rawget(_G, "io"), os = rawget(_G, "os") }

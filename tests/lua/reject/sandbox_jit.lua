@@ -1,3 +1,3 @@
--- expect: {file}:3: attempt to index global 'jit' (a nil value)
+-- expect: {file}:3: undefined variable 'jit'
 ---@diagnostic disable-next-line: undefined-global
 return { jit.off() }

@@ -177,7 +177,7 @@ fn read(path: &Path) -> Result<Option<String>, Error> {
 }
 
 /// The defaults, with `user` (source and name) laid over them. Both run in
-/// one bare Lua state: `config.lua` needs none of the `synth` modules.
+/// one Lua state.
 /// The built-in file's settings alone, for tests elsewhere in the crate.
 #[cfg(test)]
 pub(crate) fn defaults() -> Config {
@@ -186,6 +186,9 @@ pub(crate) fn defaults() -> Config {
 
 fn resolve(user: Option<(&str, &str)>) -> Result<Config, Error> {
     let lua = mlua::Lua::new();
+    // config.lua sees `synth` as every file does, from the built-ins alone:
+    // the custom folder is one of the settings it is read for
+    super::lua_register(&lua, None, None)?;
     let base = table(&lua, TEMPLATE, TEMPLATE_NAME)?;
     if let Some((source, name)) = user {
         overlay(&base, &table(&lua, source, name)?)?;

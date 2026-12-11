@@ -1,5 +1,5 @@
 -- Filters for the summed output, as `filter = filter.lowpass({ ... })` at
--- the top of a patch. Rust runs them; these constructors only fill in
+-- the top of a scene. Rust runs them; these constructors only fill in
 -- defaults and tag the kind.
 --
 --   cutoff     Hz, required

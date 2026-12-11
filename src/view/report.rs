@@ -1,8 +1,8 @@
-//! Printed reports: patch, config, environment.
+//! Printed reports: scene, config, environment.
 
 use crate::audio::Snapshot;
 use crate::input::keyboard::Gating;
-use crate::spec::{Config, Patch};
+use crate::spec::{Config, Scene};
 
 use super::table;
 
@@ -12,7 +12,7 @@ pub fn environment(gating: Gating) {
 
     let (release, mode) = match gating {
         Gating::Held => ("yes".to_string(), "held notes".to_string()),
-        // the length is the keyboard's gate, which belongs to a patch
+        // the length is the keyboard's gate, which belongs to a scene
         Gating::Fixed => ("no".to_string(), "fixed length (keyboard gate)".to_string()),
     };
 
@@ -142,39 +142,48 @@ pub fn builtins(states: &[(&str, crate::script::builtins::State)]) {
     table::pairs("built-in copies", &rows, false);
 }
 
-/// Everything `check` reports about a loaded patch. Computes nothing:
-/// every figure here is already a field on [`Patch`] or its reports.
-pub fn patch(path: &std::path::Path, patch: &Patch, sample_rate: u32) {
+/// Everything `check` reports about a loaded scene. Computes nothing:
+/// every figure here is already a field on [`Scene`] or its reports.
+pub fn scene(path: &std::path::Path, scene: &Scene, sample_rate: u32) {
     let ms = |samples: usize| format!("{:.1} ms", samples as f64 * 1000.0 / sample_rate as f64);
 
-    if patch.bpm > 0.0 {
-        let mut rows = vec![
-            ("bpm", format!("{:.0}", patch.bpm)),
-            ("division", format!("{:.0}", patch.division)),
-            ("step", format!("{:.1} ms", patch.step_ms)),
-        ];
-        if patch.patterns > 0 {
-            rows.push(("patterns", table::commas(patch.patterns)));
-            rows.push((
-                "chain",
-                format!("{} × {}", table::commas(patch.chain), patch.loops),
-            ));
-        }
-        rows.push(("steps", table::commas(patch.steps)));
-        rows.push(("events", table::commas(patch.timeline.events.len())));
-        rows.push((
-            "length",
-            format!(
-                "{:.1} s",
-                patch.timeline.total_samples as f64 / sample_rate as f64
-            ),
-        ));
-
-        table::pairs(&format!("sequence  ({})", path.display()), &rows, true);
+    if !scene.sequences.is_empty() {
+        table::pairs(
+            &format!("scene  ({})", path.display()),
+            &[
+                ("bpm", format!("{:.0}", scene.bpm)),
+                ("events", table::commas(scene.timeline.events.len())),
+                (
+                    "length",
+                    format!(
+                        "{:.1} s",
+                        scene.timeline.total_samples as f64 / sample_rate as f64
+                    ),
+                ),
+            ],
+            true,
+        );
         println!();
     }
 
-    for (name, report) in &patch.reports {
+    for (i, sequence) in scene.sequences.iter().enumerate() {
+        let mut rows = vec![
+            ("division", format!("{:.0}", sequence.division)),
+            ("step", format!("{:.1} ms", sequence.step_ms)),
+        ];
+        if sequence.patterns > 0 {
+            rows.push(("patterns", table::commas(sequence.patterns)));
+            rows.push((
+                "chain",
+                format!("{} × {}", table::commas(sequence.chain), sequence.loops),
+            ));
+        }
+        rows.push(("steps", table::commas(sequence.steps)));
+        table::pairs(&format!("sequence play[{}]", i + 1), &rows, true);
+        println!();
+    }
+
+    for (name, report) in &scene.reports {
         table::pairs(
             &format!("instrument {name}  (rate {sample_rate})"),
             &[
@@ -221,7 +230,7 @@ pub fn patch(path: &std::path::Path, patch: &Patch, sample_rate: u32) {
         println!();
     }
 
-    if let Some(report) = &patch.filter_report {
+    if let Some(report) = &scene.filter_report {
         let mut rows = vec![
             ("kind", report.kind.to_string()),
             ("cutoff", format!("{} Hz", report.cutoff)),
@@ -239,16 +248,16 @@ pub fn patch(path: &std::path::Path, patch: &Patch, sample_rate: u32) {
         println!();
     }
 
-    for diagnostic in patch.tuning_diagnostics.iter().chain(&patch.printed) {
+    for diagnostic in scene.tuning_diagnostics.iter().chain(&scene.printed) {
         println!("  {}  {diagnostic}", diagnostic.severity().label());
     }
-    if !(patch.tuning_diagnostics.is_empty() && patch.printed.is_empty()) {
+    if !(scene.tuning_diagnostics.is_empty() && scene.printed.is_empty()) {
         println!();
     }
 
     // where every value came from: the path is what a reload will match on,
     // and the line is where to look when a value is wrong
-    let rows = patch
+    let rows = scene
         .structure
         .iter()
         .map(|node| {
@@ -263,7 +272,7 @@ pub fn patch(path: &std::path::Path, patch: &Patch, sample_rate: u32) {
     table::columns("structure", &["path", "kind", "made at"], rows);
     println!();
 
-    if patch.clean() {
+    if scene.clean() {
         println!("  ok");
     }
 }

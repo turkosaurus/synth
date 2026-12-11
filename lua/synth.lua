@@ -7,6 +7,7 @@ local synth = {
 	input = require("synth.input"),
 	lfo = require("synth.lfo"),
 	osc = require("synth.osc"),
+	scene = require("synth.scene"),
 	sequence = require("synth.sequence"),
 	slope = require("synth.slope"),
 	tuning = require("synth.tuning"),

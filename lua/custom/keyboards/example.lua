@@ -1,6 +1,5 @@
--- A keyboard of your own. A patch uses it with
---   input = { keyboard = require("keyboards.example") }
-local synth = require("synth")
+-- A keyboard of your own. A scene uses it with
+--   return synth.scene({ input = { keyboard = require("keyboards.example") } })
 
 return synth.input.keyboard({
 	-- qwerty, qwertz, azerty, dvorak, colemak, or your own { name, notes, ... }

@@ -25,7 +25,6 @@ local sequence = setmetatable({}, {
 
 -- Either a flat `steps` list, or `patterns` named and arranged by `chain`.
 ---@class synth.SequenceOpts
----@field bpm? number
 ---@field division? number steps per beat; 4 = sixteenths
 ---@field instrument? string the instrument steps start with
 ---@field instruments? table<string, synth.Instrument>
@@ -33,25 +32,17 @@ local sequence = setmetatable({}, {
 ---@field patterns? table<string, synth.Step[]>
 ---@field chain? string[] pattern names, in play order
 ---@field loop? integer times to play the chain
----@field input? synth.Input
----@field tuning? synth.Tuning
----@field filter? synth.Filter runs on the summed output
 
 -- What Rust reads: patterns flattened into one step list.
 ---@class synth.Sequence
----@field bpm number
 ---@field division number
 ---@field instruments table<string, synth.Instrument>
 ---@field steps synth.Step[]
 ---@field patterns integer how many patterns were defined
 ---@field chain integer how many names the chain held
 ---@field loop integer
----@field input? synth.Input
----@field tuning? synth.Tuning
----@field filter? synth.Filter
 
 defaults = {
-	bpm = 120,
 	division = 1, -- steps per beat; 4 = sixteenths
 	loop = 1, -- times to play the chain
 }
@@ -107,7 +98,6 @@ end
 -- one reaches Rust and gets named there. sequence builds its result from
 -- scratch and would drop an unknown field, so it checks them here.
 local known = {
-	bpm = true,
 	division = true,
 	instrument = true,
 	instruments = true,
@@ -115,16 +105,23 @@ local known = {
 	chain = true,
 	loop = true,
 	steps = true,
+}
+
+-- fields a sequence once held, now the whole scene's
+local scene_fields = {
+	bpm = true,
 	input = true,
-	filter = true,
 	tuning = true,
+	filter = true,
 }
 
 -- Either a flat `steps` list, or `patterns` named and arranged by `chain`.
 -- Patterns are flattened here, so Rust only ever sees one step list.
 new = function(opts)
 	for key in pairs(opts) do
-		if not known[key] then
+		if scene_fields[key] then
+			error("sequence: `" .. key .. "` belongs on synth.scene", 2)
+		elseif not known[key] then
 			error("sequence: unknown field '" .. tostring(key) .. "'", 2)
 		end
 	end
@@ -152,16 +149,12 @@ new = function(opts)
 	end
 
 	return {
-		bpm = opts.bpm,
 		division = opts.division,
 		instruments = opts.instruments or {},
 		steps = steps,
 		patterns = patterns,
 		chain = #chain,
 		loop = loop,
-		input = opts.input, -- a sequence may ship its own devices
-		tuning = opts.tuning, -- and its own tuning
-		filter = opts.filter, -- runs on the summed output
 	}
 end
 

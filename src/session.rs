@@ -270,7 +270,7 @@ impl Timing {
     }
 }
 
-/// A patch playing live on the default output device.
+/// A scene playing live on the default output device.
 pub struct Session {
     input: Input,
     timing: Timing,
@@ -283,11 +283,11 @@ pub struct Session {
 }
 
 impl Session {
-    /// Open the device, load the patch at `path` (or the default without
+    /// Open the device, load the scene at `path` (or the default without
     /// one), and start it playing from the keyboard.
     pub fn open(path: Option<&Path>, gating: Gating, config: &Config) -> anyhow::Result<Self> {
         let output = audio::open(config.buffer_frames)?;
-        let patch = match path {
+        let scene = match path {
             Some(path) => script::load(path, output.sample_rate, config.custom_dir.as_deref())?,
             None => script::load_default(output.sample_rate, config.custom_dir.as_deref())?,
         };
@@ -295,7 +295,7 @@ impl Session {
         // the view reads the same baked table the player does,
         // and the player takes ownership of it.
         // 128 f32 copied once at startup.
-        let freqs = patch.freqs.clone();
+        let freqs = scene.freqs.clone();
 
         // the producer stays here; the consumer moves into the audio callback
         let (tx, rx) = rtrb::RingBuffer::<Event>::new(config.queue);
@@ -304,13 +304,13 @@ impl Session {
         let (tee_tx, output_tee) = audio::output_tee(tee_frames.max(1), output.channels);
         let player = Player::new(
             Feed::Live {
-                instruments: patch.timeline.instruments,
+                instruments: scene.timeline.instruments,
                 events: rx,
             },
-            patch.freqs,
+            scene.freqs,
             sample_rate,
         )
-        .with_filter(patch.filter)
+        .with_filter(scene.filter)
         .with_output_tee(tee_tx);
         let streams = vec![Stream::new(
             StreamName::Output.name(),
@@ -334,7 +334,7 @@ impl Session {
         Ok(Self {
             input: Input::new(
                 Model {
-                    keyboard: Keyboard::new(patch.keymap, gating),
+                    keyboard: Keyboard::new(scene.keymap, gating),
                     freqs,
                     help: false,
                     asking: false,

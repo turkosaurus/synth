@@ -1,2 +1,2 @@
--- expect: {file}:2: attempt to call global 'loadfile' (a nil value)
+-- expect: {file}:2: undefined variable 'loadfile'
 return { loadfile("/etc/passwd") }

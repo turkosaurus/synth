@@ -1,6 +1,4 @@
 -- expect: undefined-field
-local synth = require("synth")
-
-return synth.instrument({
+return synth.scene({
 	filter = synth.filter.lowpas({ cutoff = 2000 }),
 })

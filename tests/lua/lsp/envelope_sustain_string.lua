@@ -1,6 +1,8 @@
 -- expect: assign-type-mismatch
-local synth = require("synth")
-
-return synth.instrument({
-	envelope = synth.envelope({ sustain = "loud" }),
+return synth.scene({
+	play = {
+		synth.sequence({
+			instruments = { a = synth.instrument({ envelope = synth.envelope({ sustain = "loud" }) }) },
+		}),
+	},
 })

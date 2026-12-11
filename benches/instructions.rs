@@ -1,7 +1,7 @@
 //! Instructions for one audio callback, counted by Callgrind under Valgrind:
 //! the cases `render.rs` times, but a count does not drift with the
 //! machine's clock or load, so runs on different days, or on CI runners,
-//! compare. Setup (loading the patch, the warm-up) is not counted.
+//! compare. Setup (loading the scene, the warm-up) is not counted.
 //!
 //! Valgrind runs on Linux; elsewhere this bench is an empty program, so
 //! clippy can still build every target.

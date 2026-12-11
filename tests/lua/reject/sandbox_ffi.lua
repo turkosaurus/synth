@@ -1,3 +1,3 @@
--- expect: {file}:3: attempt to index global 'ffi' (a nil value)
+-- expect: {file}:3: undefined variable 'ffi'
 ---@diagnostic disable-next-line: undefined-global
 return { ffi.C }

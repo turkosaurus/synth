@@ -5,4 +5,4 @@ local function pieces()
 	return parts[i]
 end
 ---@diagnostic disable-next-line: deprecated
-return load("return io")(), loadstring("return os")(), load(pieces)()
+return load("return rawget(_G, 'io')")(), loadstring("return rawget(_G, 'os')")(), load(pieces)()

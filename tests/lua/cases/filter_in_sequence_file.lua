@@ -1,9 +1,11 @@
-local sequence = require("synth.sequence")
-local instrument = require("synth.instrument")
-local filter = require("synth.filter")
-return sequence({
+local sequence = synth.sequence
+local instrument = synth.instrument
+local filter = synth.filter
+return synth.scene({
 	bpm = 60,
-	instruments = { a = instrument({}) },
-	steps = { { note = 69, instrument = "a" } },
 	filter = filter.highpass({ cutoff = 200 }),
+	play = { sequence({
+		instruments = { a = instrument({}) },
+		steps = { { note = 69, instrument = "a" } },
+	}) },
 })

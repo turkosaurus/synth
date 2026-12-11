@@ -12,7 +12,7 @@ use std::path::Path;
 use synth::audio::bench::{fill, live as live_player};
 use synth::audio::{Feed, Player};
 use synth::script;
-use synth::spec::{Event, Patch};
+use synth::spec::{Event, Scene};
 
 pub(crate) const RATE: u32 = 48_000;
 const RATE_HZ: f32 = 48_000.0;
@@ -22,16 +22,16 @@ pub(crate) const CHANNELS: usize = 2;
 // two seconds: past every note-on, attack, and decay
 const WARM_UP: usize = 2 * RATE as usize / FRAMES;
 
-fn fixture(voices: usize) -> Patch {
+fn fixture(voices: usize) -> Scene {
     let fixture = format!("tests/lua/bench/voices_{voices}.lua");
     script::load(Path::new(&fixture), RATE, None).expect("bench fixture loads")
 }
 
 pub(crate) fn player(voices: usize, filtered: bool) -> Player {
-    let patch = fixture(voices);
-    let filter = if filtered { patch.filter } else { None };
+    let scene = fixture(voices);
+    let filter = if filtered { scene.filter } else { None };
     let mut player =
-        Player::new(Feed::Timeline(patch.timeline), patch.freqs, RATE_HZ).with_filter(filter);
+        Player::new(Feed::Timeline(scene.timeline), scene.freqs, RATE_HZ).with_filter(filter);
 
     let mut out = buffer();
     for _ in 0..WARM_UP {
@@ -44,9 +44,9 @@ pub(crate) fn player(voices: usize, filtered: bool) -> Player {
 /// up with a step before every callback, so every voice is busy and each
 /// note started steals one.
 pub(crate) fn live(voices: usize) -> (Player, Keys) {
-    let patch = fixture(voices);
+    let scene = fixture(voices);
     let (feed, events) = rtrb::RingBuffer::new(QUEUE);
-    let mut player = live_player(patch.timeline.instruments, patch.freqs, events, RATE_HZ);
+    let mut player = live_player(scene.timeline.instruments, scene.freqs, events, RATE_HZ);
     let mut keys = Keys {
         feed,
         voices,

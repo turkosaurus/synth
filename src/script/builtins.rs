@@ -22,10 +22,12 @@ const DIR: &str = "synth";
 const BASES: &str = ".base.sha256";
 
 /// Guides for the custom folder, written to its root.
-const GUIDES: [(&str, &str); 3] = [
+const GUIDES: [(&str, &str); 4] = [
     ("README.md", include_str!("../../lua/custom/README.md")),
     ("AGENTS.md", include_str!("../../lua/custom/AGENTS.md")),
     (".luarc.json", include_str!("../../lua/custom/.luarc.json")),
+    // read only by lua-language-server, which sees no sandbox
+    ("globals.lua", include_str!("../../lua/custom/globals.lua")),
 ];
 
 /// One built-in file and where its copy goes.

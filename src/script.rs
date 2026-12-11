@@ -1,6 +1,6 @@
-//! Lua in, `spec` out, and the only place `mlua` appears. Loads a patch,
+//! Lua in, `spec` out, and the only place `mlua` appears. Loads a scene,
 //! checks it, and bakes it into [`crate::spec`] data; Lua is dropped once
-//! the patch is returned.
+//! the scene is returned.
 
 use tracing::instrument;
 
@@ -16,12 +16,12 @@ mod schema;
 pub mod starters;
 mod structure;
 
-use crate::spec::{Diagnostic, DiagnosticKind, Freqs, Patch};
+use crate::spec::{Diagnostic, DiagnosticKind, Freqs, Scene};
 #[cfg(test)]
 pub(crate) use config::defaults as config_defaults;
 pub use config::{config, config_path, log_path, socket_path, template as config_template};
 pub use error::Error;
-use feed::{bare, sequence, SINGLE};
+use feed::Played;
 use keymap::keymap;
 
 #[cfg(test)]
@@ -37,12 +37,13 @@ const LUA_INPUT: &str = include_str!("../lua/input.lua");
 const LUA_KEYBOARD: &str = include_str!("../lua/input/keyboard.lua");
 const LUA_FILTER: &str = include_str!("../lua/filter.lua");
 const LUA_OSC: &str = include_str!("../lua/osc.lua");
+const LUA_SCENE: &str = include_str!("../lua/scene.lua");
 const LUA_LFO: &str = include_str!("../lua/lfo.lua");
 const LUA_ROOT: &str = include_str!("../lua/synth.lua");
 const LUA_CONSTRUCT: &str = include_str!("../lua/construct.lua");
 
 /// Every embedded module, by the name `require` finds it under.
-const MODULES: [(&str, &str); 13] = [
+const MODULES: [(&str, &str); 14] = [
     (module::CONSTRUCT, LUA_CONSTRUCT),
     (module::SLOPE, LUA_SLOPE),
     (module::WAVE, LUA_WAVE),
@@ -54,6 +55,7 @@ const MODULES: [(&str, &str); 13] = [
     (module::KEYBOARD, LUA_KEYBOARD),
     (module::FILTER, LUA_FILTER),
     (module::OSC, LUA_OSC),
+    (module::SCENE, LUA_SCENE),
     (module::LFO, LUA_LFO),
     (module::ROOT, LUA_ROOT),
 ];
@@ -112,7 +114,7 @@ fn lua_register(
     package.set(field::CPATH, "")?;
 
     // `synth.site` is a Rust function, not Lua: it names the line that
-    // called a constructor by reading the call stack directly, so no patch
+    // called a constructor by reading the call stack directly, so no scene
     // ever needs Lua's debug library, which mlua leaves out anyway
     let loaded: mlua::Table = package.get(field::LOADED)?;
     loaded.set(module::SITE, lua.create_function(|lua, ()| Ok(site(lua)))?)?;
@@ -171,8 +173,9 @@ mod module {
     pub(super) const KEYBOARD: &str = "synth.input.keyboard";
     pub(super) const FILTER: &str = "synth.filter";
     pub(super) const OSC: &str = "synth.osc";
+    pub(super) const SCENE: &str = "synth.scene";
     pub(super) const LFO: &str = "synth.lfo";
-    /// Re-exports every other module, so a patch needs one `require`.
+    /// Re-exports every other module; the sandbox sets it as `synth`.
     pub(super) const ROOT: &str = "synth";
     /// a Rust function, set straight into `package.loaded`
     pub(super) const SITE: &str = "synth.site";
@@ -204,6 +207,7 @@ mod field {
     pub(super) const RELEASE_CURVE: &str = "release_curve";
 
     pub(super) const BPM: &str = "bpm";
+    pub(super) const PLAY: &str = "play";
     pub(super) const DIVISION: &str = "division";
     pub(super) const INSTRUMENTS: &str = "instruments";
     pub(super) const STEPS: &str = "steps";
@@ -289,29 +293,29 @@ mod field {
 
 /// One folder per kind in the custom folder, so
 /// `instruments/bass.lua` is `require("instruments.bass")`.
-pub const PATCH_KINDS: [&str; 5] = ["instruments", "effects", "keyboards", "tunings", "patterns"];
+pub const KINDS: [&str; 5] = ["instruments", "effects", "keyboards", "tunings", "patterns"];
 
 /// What plays when no file is given.
 const DEFAULT: &str = include_str!("../lua/default.lua");
 
-/// The default patch. `custom` is the user's custom folder, searched by
+/// The default scene. `custom` is the user's custom folder, searched by
 /// `require`, as for [`load`].
 #[instrument]
 pub(crate) fn load_default(
     sample_rate: u32,
     custom: Option<&std::path::Path>,
-) -> anyhow::Result<Patch> {
+) -> anyhow::Result<Scene> {
     load_in(DEFAULT, "(default)", sample_rate, None, custom)
 }
 
-/// The patch at `path`. `require` looks beside it first, then in `custom`,
+/// The scene at `path`. `require` looks beside it first, then in `custom`,
 /// the user's custom folder from `config.lua`.
 #[instrument]
 pub fn load(
     path: &std::path::Path,
     sample_rate: u32,
     custom: Option<&std::path::Path>,
-) -> anyhow::Result<Patch> {
+) -> anyhow::Result<Scene> {
     let source =
         std::fs::read_to_string(path).map_err(|source| Error::io("reading", path, source))?;
     load_in(
@@ -326,7 +330,7 @@ pub fn load(
 /// Same as [`load`] but from a string, so sequences can be tested without
 /// fixture files on disk.
 #[cfg(test)]
-pub(crate) fn load_source(source: &str, name: &str, sample_rate: u32) -> anyhow::Result<Patch> {
+pub(crate) fn load_source(source: &str, name: &str, sample_rate: u32) -> anyhow::Result<Scene> {
     load_in(source, name, sample_rate, None, None)
 }
 
@@ -377,9 +381,9 @@ fn load_in(
     sample_rate: u32,
     dir: Option<&std::path::Path>,
     custom: Option<&std::path::Path>,
-) -> anyhow::Result<Patch> {
+) -> anyhow::Result<Scene> {
     let lua = mlua::Lua::new();
-    // a patch in the custom folder itself finds built-in copies only
+    // a scene in the custom folder itself finds built-in copies only
     // through the edited check, so the folder is not searched twice
     let dir = dir.filter(|dir| Some(*dir) != custom);
     lua_register(
@@ -407,12 +411,13 @@ fn load_in(
     };
 
     // checked before anything is read, so a wrong value is named by its place
-    // in the patch and the line that built it, not by the field that tripped
+    // in the scene and the line that built it, not by the field that tripped
     let structure = structure::walk(&table, name)?;
+    schema::SCENE.check(&table, None)?;
 
     let require: mlua::Function = lua.globals().get(field::REQUIRE)?;
 
-    // a patch may ship its own tuning; otherwise equal temperament at A440
+    // a scene may ship its own tuning; otherwise equal temperament at A440
     let to_hz: mlua::Function = match table.get(field::TUNING)? {
         Some(function) => function,
         None => {
@@ -424,7 +429,7 @@ fn load_in(
 
     let (freqs, tuning_diagnostics) = tune(&to_hz, sample_rate)?;
 
-    // a patch may ship its own layout; otherwise the embedded default
+    // a scene may ship its own layout; otherwise the embedded default
     let input: Option<mlua::Table> = table.get(field::INPUT)?;
     if let Some(input) = &input {
         schema::INPUT.check(input, Some(field::INPUT))?;
@@ -449,44 +454,52 @@ fn load_in(
             call.call((keyboard, mlua::Value::Nil))?
         }
     };
-    let keys = keymap(&lua, &layout)?;
+    let keymap = keymap(&lua, &layout)?;
 
-    // read before the instrument, which only checks that the field is allowed
     let filter: Option<filter::FilterSpec> = table.get(field::FILTER)?;
 
-    let instrument_specs: Option<mlua::Table> = table.get(field::INSTRUMENTS)?;
-    let steps: Option<mlua::Table> = table.get(field::STEPS)?;
+    // checked positive by schema::SCENE
+    let bpm: f64 = table.get(field::BPM)?;
+    let play: Vec<mlua::Table> = table.get::<Option<_>>(field::PLAY)?.unwrap_or_default();
+    let mut played = Played::default();
+    for sequence in &play {
+        played.sequence(&lua, sequence, bpm, sample_rate)?;
+    }
+    let total_samples = played.total_samples(sample_rate);
 
-    // bound rather than returned directly: the match tuple is a temporary
-    // that would otherwise outlive `lua` and borrow it past its drop
-    let patch = match (instrument_specs, steps) {
-        (Some(specs), Some(steps)) => {
-            sequence(&lua, &table, &specs, &steps, sample_rate, freqs, keys)
-        }
-        _ => bare(
-            lua.unpack(mlua::Value::Table(table)).map_err(Error::from)?,
-            sample_rate,
-            freqs,
-            keys,
-        ),
-    };
     let (filter, filter_report) = filter
         .map(|spec| spec.bake(sample_rate))
         .transpose()?
         .unzip();
-    let mut patch = Patch {
-        structure,
+    let mut scene = Scene {
+        timeline: crate::spec::Timeline {
+            instruments: played.instruments,
+            events: played.events,
+            total_samples,
+        },
+        freqs,
+        keymap,
+        bpm: bpm as f32,
+        sequences: played.sequences,
+        reports: played.reports,
+        filter,
+        filter_report,
         tuning_diagnostics,
         printed: sandbox::printed(&lua),
-        filter_report,
-        filter,
-        ..patch?
+        structure,
     };
-    locate(&mut patch);
-    Ok(patch)
+    if let Some(report) = &mut scene.filter_report {
+        let at = scene
+            .structure
+            .iter()
+            .find(|node| node.path == field::FILTER)
+            .map(|node| node.at.clone());
+        feed::locate(&mut report.diagnostics, at);
+    }
+    Ok(scene)
 }
 
-/// Hz for every MIDI note from the patch's tuning.
+/// Hz for every MIDI note from the scene's tuning.
 ///
 /// A frequency that is not positive and finite stops the load: it would
 /// reach the oscillator as a NaN or a frozen phase. One above Nyquist is
@@ -532,33 +545,4 @@ fn tune(to_hz: &mlua::Function, sample_rate: u32) -> Result<(Freqs, Vec<Diagnost
         ));
     }
     Ok((Freqs::new(freqs)?, diagnostics))
-}
-
-/// Gives every diagnostic the `file:line` of the constructor that built the
-/// value it is about, from the structure walk.
-fn locate(patch: &mut Patch) {
-    let structure = &patch.structure;
-    let at = |path: &str| {
-        structure
-            .iter()
-            .find(|node| node.path == path)
-            .map(|node| node.at.clone())
-    };
-    for (name, report) in &mut patch.reports {
-        let path = if name == SINGLE {
-            String::new()
-        } else {
-            format!("instruments.{name}")
-        };
-        let place = at(&path);
-        for diagnostic in &mut report.diagnostics {
-            diagnostic.at = diagnostic.at.take().or_else(|| place.clone());
-        }
-    }
-    if let Some(report) = &mut patch.filter_report {
-        let place = at("filter");
-        for diagnostic in &mut report.diagnostics {
-            diagnostic.at = diagnostic.at.take().or_else(|| place.clone());
-        }
-    }
 }

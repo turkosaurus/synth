@@ -30,7 +30,7 @@ impl Stroke {
     }
 }
 
-/// The keyboard plays the patch's first instrument.
+/// The keyboard plays the scene's first instrument.
 const INSTRUMENT: usize = 0;
 
 /// Every MIDI pitch, the most notes that can sound at once.

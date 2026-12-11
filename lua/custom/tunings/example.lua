@@ -1,7 +1,6 @@
--- A tuning of your own: any function from MIDI note to Hz. A patch uses it
+-- A tuning of your own: any function from MIDI note to Hz. A scene uses it
 -- with
---   tuning = require("tunings.example")
-local synth = require("synth")
+--   return synth.scene({ tuning = require("tunings.example") })
 
 return synth.tuning.equal({
 	reference_hz = 440, -- Hz of the reference note

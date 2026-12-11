@@ -1,7 +1,7 @@
 //! Every value Rust reads from Lua, declared once: its fields, their types,
 //! and the ranges they may take.
 //!
-//! Defaults live in the Lua modules; this decides only what is valid. A patch
+//! Defaults live in the Lua modules; this decides only what is valid. A scene
 //! can override any Lua module, so Lua may choose a value but Rust says
 //! whether it is allowed.
 
@@ -120,10 +120,6 @@ pub(super) const INSTRUMENT: Schema = Schema {
         field(field::ENVELOPE, Ty::Table, Bound::Any),
         // a pool of zero voices could never sound
         field(field::VOICE_COUNT, Ty::Integer, Bound::AtLeast(1.0)),
-        // read by load_in, not by the instrument
-        optional(field::INPUT, Ty::Table, Bound::Any),
-        optional(field::TUNING, Ty::Function, Bound::Any),
-        optional(field::FILTER, Ty::Table, Bound::Any),
     ],
 };
 
@@ -241,7 +237,7 @@ pub(super) const CONFIG_BUDGET: Schema = Schema {
     ],
 };
 
-/// A patch's `input`: the devices it plays from.
+/// A scene's `input`: the devices it plays from.
 pub(super) const INPUT: Schema = Schema {
     what: "input",
     fields: &[optional(field::KEYBOARD, Ty::Table, Bound::Any)],
@@ -277,18 +273,26 @@ pub(super) const KEYBOARD: Schema = Schema {
     ],
 };
 
-/// The table `synth.sequence` builds, not the one a patch passes it: the
+/// The table `synth.sequence` builds, not the one a scene passes it: the
 /// Lua constructor checks its own input's field names.
 pub(super) const SEQUENCE: Schema = Schema {
     what: "sequence",
     fields: &[
-        field(field::BPM, Ty::Number, Bound::Above(0.0)),
         field(field::DIVISION, Ty::Number, Bound::Above(0.0)),
         field(field::INSTRUMENTS, Ty::Table, Bound::Any),
         field(field::STEPS, Ty::Table, Bound::Any),
         field(field::PATTERNS, Ty::Integer, Bound::AtLeast(0.0)),
         field(field::CHAIN, Ty::Integer, Bound::AtLeast(0.0)),
         field(field::LOOP, Ty::Integer, Bound::AtLeast(1.0)),
+    ],
+};
+
+/// What a file returns. Each field's kind is checked by the structure walk.
+pub(super) const SCENE: Schema = Schema {
+    what: "scene",
+    fields: &[
+        field(field::BPM, Ty::Number, Bound::Above(0.0)),
+        optional(field::PLAY, Ty::Table, Bound::Any),
         optional(field::INPUT, Ty::Table, Bound::Any),
         optional(field::TUNING, Ty::Function, Bound::Any),
         optional(field::FILTER, Ty::Table, Bound::Any),

@@ -1,5 +1,6 @@
-//! The environment user Lua runs in: config, patches, and the modules they
-//! load from disk. A strict allowlist, so anything not named here is gone.
+//! The environment user Lua runs in: config, scenes, and the modules they
+//! load from disk. A strict allowlist, so anything not named here is gone,
+//! and strict globals, so a misspelled name fails where it is written.
 //! The embedded modules run in the state's full globals instead.
 
 use mlua::chunk::{AsChunk, Chunk, ChunkMode};
@@ -57,8 +58,48 @@ pub(super) fn environment(lua: &Lua) -> mlua::Result<Table> {
     env.set("loadstring", text)?;
     env.set("print", lua.create_function(print)?)?;
     env.set("_G", &env)?;
+    // stored before `synth` loads, so an edited copy of a module, which
+    // runs in this environment, finds it rather than building another
     lua.set_named_registry_value(REGISTRY, &env)?;
+    let require: mlua::Function = globals.get(super::field::REQUIRE)?;
+    env.set(GLOBAL, require.call::<Value>(super::module::ROOT)?)?;
+    let strict = lua.create_table()?;
+    strict.set("__index", lua.create_function(undefined)?)?;
+    strict.set("__newindex", lua.create_function(assigned)?)?;
+    env.set_metatable(Some(strict))?;
     Ok(env)
+}
+
+/// The one name the environment adds to Lua's own, as `vim` in Neovim.
+const GLOBAL: &str = "synth";
+
+/// `__index`: reading a name nothing defined. Lua's own answer is `nil`,
+/// which hides a typo until the value is used far from it.
+fn undefined(lua: &Lua, (_, name): (Value, Value)) -> mlua::Result<()> {
+    Err(at_caller(
+        lua,
+        format!("undefined variable '{}'", name.to_string()?),
+    ))
+}
+
+/// `__newindex`: assigning a global, which would leak between files.
+fn assigned(lua: &Lua, (_, name, _): (Value, Value, Value)) -> mlua::Result<()> {
+    let name = name.to_string()?;
+    Err(at_caller(
+        lua,
+        format!("assigning global '{name}'; declare it with `local {name}`"),
+    ))
+}
+
+/// `message` prefixed with the `file:line` of the Lua that triggered the
+/// metamethod, as `error(message, 2)` would.
+fn at_caller(lua: &Lua, message: String) -> mlua::Error {
+    // level 0 is the metamethod, 1 the code reading or writing the name
+    let message = match super::at(lua, 1) {
+        Some(place) => format!("{place}: {message}"),
+        None => message,
+    };
+    mlua::Error::runtime(message)
 }
 
 /// What `print` was passed, kept per state until [`printed`] takes it.

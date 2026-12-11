@@ -1,2 +1,2 @@
--- expect: {file}:2: attempt to index global 'package' (a nil value)
+-- expect: {file}:2: undefined variable 'package'
 return { package.loadlib("libc.so.6", "system") }

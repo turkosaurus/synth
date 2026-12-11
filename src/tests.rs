@@ -4,7 +4,7 @@ use clap::Parser;
 #[test]
 fn doctor_takes_no_file() {
     assert!(Args::try_parse_from(["synth", "doctor"]).is_ok());
-    assert!(Args::try_parse_from(["synth", "doctor", "patch.lua"]).is_err());
+    assert!(Args::try_parse_from(["synth", "doctor", "scene.lua"]).is_err());
 }
 
 fn some(value: &str) -> Option<String> {

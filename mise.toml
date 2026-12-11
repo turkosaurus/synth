@@ -29,7 +29,7 @@ run = "cargo run --quiet -- log"
 # optimized, as releases do, but a rebuild takes about 15 s, not 2 s.
 
 [tasks.play]
-description = "play the example patch, logging to stderr; --release builds optimized"
+description = "play the example scene, logging to stderr; --release builds optimized"
 usage = 'flag "--release" help="build optimized, as releases are"'
 # synth always logs faults to ${XDG_STATE_HOME:-$HOME/.local/state}/synth/log.jsonl;
 # RUST_LOG adds the rest
@@ -37,12 +37,12 @@ env = { RUST_LOG = "synth=debug" }
 run = 'cargo run ${usage_release:+--release} -- play lua/example.lua'
 
 [tasks.tui]
-description = "play live from the keyboard, a patch or the default instrument; --release builds optimized"
+description = "play live from the keyboard, a scene or the default one; --release builds optimized"
 usage = '''
 flag "--release" help="build optimized, as releases are"
-arg "[patch]" help="the patch to play; the default instrument without one"
+arg "[scene]" help="the scene to play; the default scene without one"
 '''
-run = 'cargo run ${usage_release:+--release} -- tui ${usage_patch:+"$usage_patch"}'
+run = 'cargo run ${usage_release:+--release} -- tui ${usage_scene:+"$usage_scene"}'
 
 
 ### TEST ###

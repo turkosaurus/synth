@@ -1,8 +1,8 @@
 //! Lua-defined, Rust-driven synthesizer and sequencer.
 //!
-//! A patch is a Lua file. [`script`] loads it, checks it, and bakes it into
+//! A scene is a Lua file. [`script`] loads it, checks it, and bakes it into
 //! [`spec`] data, which [`audio`] plays on the realtime path. Live, a
-//! [`session`] wires the device, the patch, and the ring that carries
+//! [`session`] wires the device, the scene, and the ring that carries
 //! [`input`]'s note events to the audio callback, and a [`view`] draws it.
 //!
 //! `mlua` stays in `script`, `cpal` in `audio`'s device, `crossterm` in

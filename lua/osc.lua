@@ -16,7 +16,7 @@ local osc = setmetatable({}, {
 		for field, fill in pairs(lfo_defaults) do
 			local lfo = out[field]
 			if type(lfo) == "table" then
-				-- filled on a copy: the patch's own table is left alone
+				-- filled on a copy: the scene's own table is left alone
 				local filled = {}
 				for key, value in pairs(fill) do
 					filled[key] = value

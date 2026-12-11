@@ -1,7 +1,5 @@
 -- A wavetable swept by an LFO: hold a key to hear the timbre move.
-local synth = require("synth")
-
-return synth.instrument({
+local swept = synth.instrument({
 	oscillator = synth.osc({
 		waveforms = { synth.wave.sine, synth.wave.saw, synth.wave.square },
 		position = 0.5,
@@ -12,4 +10,8 @@ return synth.instrument({
 		}),
 	}),
 	envelope = synth.envelope({ attack = 20, release = 400 }),
+})
+
+return synth.scene({
+	play = { synth.sequence({ instruments = { swept = swept } }) },
 })

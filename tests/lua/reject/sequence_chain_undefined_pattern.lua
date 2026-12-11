@@ -1,6 +1,7 @@
 -- expect: chain names pattern 'nope', which is not defined
-local synth = require("synth")
-return synth.sequence({
-	patterns = { x = {} },
-	chain = { "nope" },
+return synth.scene({
+	play = { synth.sequence({
+		patterns = { x = {} },
+		chain = { "nope" },
+	}) },
 })
