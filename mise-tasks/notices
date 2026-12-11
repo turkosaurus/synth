@@ -3,7 +3,6 @@
 
 # cargo-about renders every dependency's license through about.hbs.
 # The release workflow ships the result beside the binary.
-set -euo pipefail
 
 out=${1:?usage: mise run notices <file>}
 if ! cargo about generate about.hbs --fail -o "$out"; then

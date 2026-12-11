@@ -13,7 +13,6 @@
 # Prints version=X.Y.Z and release=true|false, and appends both to
 # $GITHUB_OUTPUT inside Actions. A release is a notice and a failure an error;
 # an unchanged version is only logged.
-set -euo pipefail
 
 base=${VERSION_BASE:-}
 num='(0|[1-9][0-9]*)'
@@ -21,13 +20,15 @@ semver="^$num\.$num\.$num(-beta\.$num)?$"
 
 note() { echo "::notice::$*"; }
 fail() {
-    echo "::error::$*"
+    echo "::error title=version::$*"
     exit 1
 }
 emit() {
     echo "$1"
     if [ -n "${GITHUB_OUTPUT:-}" ]; then
-        echo "$1" >>"$GITHUB_OUTPUT"
+        if ! echo "$1" >>"$GITHUB_OUTPUT"; then
+            fail "cannot write $GITHUB_OUTPUT"
+        fi
     fi
 }
 
@@ -46,7 +47,11 @@ highest() {
 # from a revision, not the working tree, so the previous version is readable
 # without checking it out
 version_of() {
-    git show "$1:Cargo.toml" | yq -p toml -r '.package.version'
+    local toml
+    if ! toml=$(git show "$1:Cargo.toml"); then
+        return 1
+    fi
+    yq -p toml -r '.package.version' <<<"$toml"
 }
 
 if ! new=$(version_of HEAD); then
@@ -59,7 +64,10 @@ emit "version=$new"
 
 # tags that are not versions, such as a dev build's v0.3.4+beef3d0,
 # are ignored rather than compared
-latest=$(git tag --list 'v*' | sed 's/^v//' | { grep -E "$semver" || true; } | highest)
+if ! tags=$(git tag --list 'v*'); then
+    fail "cannot list tags"
+fi
+latest=$(printf '%s\n' "$tags" | sed 's/^v//' | { grep -E "$semver" || true; } | highest)
 
 # release.yml compares with the latest release rather than HEAD^.
 # A queued run can be replaced by a newer push's run, so a bump whose own

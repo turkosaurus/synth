@@ -4,18 +4,25 @@
 # Scenes run on LuaJIT everywhere it runs; 
 # Lua 5.4 is kept passing for microcontroller targets 
 
-set -euo pipefail
+fail() {
+  echo "::error title=lint:lua::$*"
+  exit 1
+}
 
 # a temporary config keeps .luarc.json free for #31
-config=$(mktemp)
+if ! config=$(mktemp); then
+  fail "cannot make a temporary config"
+fi
 trap 'rm -f "$config"' EXIT
 
 failed=0
 for runtime in LuaJIT 'Lua 5.4'; do
   # synth sets `synth` in every file it runs; lint:lsp checks it typed,
   # with tests/lua/lsp/, whose cases are flagged on purpose
-  printf '{"runtime.version": "%s", "diagnostics.globals": ["synth"], "workspace.ignoreDir": ["lsp"]}' \
-    "$runtime" >"$config"
+  if ! printf '{"runtime.version": "%s", "diagnostics.globals": ["synth"], "workspace.ignoreDir": ["lsp"]}' \
+    "$runtime" >"$config"; then
+    fail "cannot write $config"
+  fi
   echo "lua-language-server: $runtime"
   for dir in lua tests/lua; do
     if ! lua-language-server --check "$dir" --configpath="$config"; then
