@@ -218,6 +218,13 @@ pub(super) const CONFIG_SCOPE: Schema = Schema {
         optional(field::HISTORY, Ty::Number, Bound::Between(1.0, 10_000.0)),
         // a window shorter than a quarter cycle shows no shape
         optional(field::CYCLES, Ty::Number, Bound::Between(0.25, 64.0)),
+        // ms; like history, sized against the samples kept
+        optional(field::WINDOW, Ty::Number, Bound::Between(1.0, 10_000.0)),
+        // the normalised correlation of one period with the next
+        optional(field::CLARITY, Ty::Number, Bound::Between(0.0, 1.0)),
+        // hz; the lowest sizes the pitch's transform, found every redraw
+        optional(field::FLOOR, Ty::Number, Bound::Between(1.0, 20_000.0)),
+        optional(field::CEIL, Ty::Number, Bound::Between(1.0, 20_000.0)),
     ],
 };
 

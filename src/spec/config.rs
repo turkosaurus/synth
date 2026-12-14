@@ -95,6 +95,14 @@ pub struct TuiConfig {
     pub scope_history: Duration,
     /// Cycles of the sounding pitch the scope's window spans.
     pub scope_cycles: f32,
+    /// How much of its source the scope spans when no pitch is found.
+    pub scope_window: Duration,
+    /// How alike, 0 to 1, one period must be to the next to be a pitch.
+    pub scope_clarity: f32,
+    /// The lowest pitch the scope finds, in hz, at the bottom of its marker.
+    pub scope_floor_hz: f32,
+    /// The highest pitch the scope finds, in hz, at the top of its marker.
+    pub scope_ceil_hz: f32,
     /// Samples per spectrum transform, a power of two.
     pub spectrum_size: usize,
     /// The quietest level the spectrum shows, in dB below full scale.

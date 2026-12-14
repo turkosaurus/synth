@@ -6,6 +6,7 @@ pub(crate) mod fft;
 pub mod format;
 pub mod log;
 pub(crate) mod meter;
+pub(crate) mod pitch;
 pub mod prompt;
 pub mod report;
 pub(crate) mod scope;

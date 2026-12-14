@@ -7,6 +7,7 @@ Presentation only: draws data it is handed, does no work of its own.
 | [`tui.rs`](./tui.rs) | drives a `Session` and draws it |
 | [`meter.rs`](./meter.rs) | level meter ballistics |
 | [`scope.rs`](./scope.rs) | oscilloscope widget and trigger: a source's newest samples, held still on a rising zero crossing |
+| [`pitch.rs`](./pitch.rs) | the scope's pitch, found in its samples, run by the TUI |
 | [`spectrum.rs`](./spectrum.rs) | spectrum widget: amplitude per bin as bars on a log frequency axis |
 | [`fft.rs`](./fft.rs) | the spectrum's transform, with `realfft`, run by the TUI |
 | [`format.rs`](./format.rs) | command output: pretty, JSON, or TOML |
@@ -19,7 +20,7 @@ Presentation only: draws data it is handed, does no work of its own.
 
 ```mermaid
 flowchart LR
-    Session --> tui --> meter & scope & spectrum & fft
+    Session --> tui --> meter & scope & pitch & spectrum & fft
     Scene --> report --> table & format
     prompt --> diff
 ```

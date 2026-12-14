@@ -36,7 +36,7 @@ fn a_wave_with_no_crossing_shows_its_newest_samples() {
 fn top_row(wave: &[f32]) -> String {
     let area = Rect::new(0, 0, 24, 16);
     let mut buffer = Buffer::empty(area);
-    Oscilloscope { wave }.render(area, &mut buffer);
+    Oscilloscope { wave, marker: None }.render(area, &mut buffer);
     (0..area.width)
         .map(|x| buffer[(x, 0)].symbol().to_string())
         .collect()
@@ -56,17 +56,37 @@ fn clipping_draws_a_flat_top() {
 
 #[test]
 fn the_window_spans_the_configured_cycles() {
-    let mut scope = Scope::new(3.0);
+    let mut scope = Scope::new(3.0, 0.02);
     scope.tune(Some(100.0));
     let history = sine(100.0, 4800.0, 0.0, 400);
     assert_eq!(scope.window(&history, 4800.0).len(), 144);
 }
 
 #[test]
-fn a_lifted_key_keeps_the_last_pitch() {
-    let mut scope = Scope::new(2.0);
-    assert!(scope.window(&[0.0; 16], 48_000.0).is_empty());
-    scope.tune(Some(440.0));
+fn no_pitch_spans_the_fallback() {
+    let mut scope = Scope::new(2.0, 0.02);
+    let history = sine(100.0, 4800.0, 0.0, 400);
+    assert_eq!(scope.window(&history, 4800.0).len(), 96);
+    scope.tune(Some(100.0));
     scope.tune(None);
-    assert_eq!(scope.hz, Some(440.0));
+    assert_eq!(scope.hz(), None);
+    assert_eq!(scope.window(&history, 4800.0).len(), 96);
+}
+
+fn gutter(marker: Option<f32>) -> String {
+    let area = Rect::new(0, 0, 8, 5);
+    let mut buffer = Buffer::empty(area);
+    Oscilloscope { wave: &[], marker }.render(area, &mut buffer);
+    (0..area.height)
+        .map(|y| buffer[(0, y)].symbol().to_string())
+        .collect()
+}
+
+#[test]
+fn the_marker_climbs_with_the_pitch() {
+    assert_eq!(gutter(None), "     ");
+    assert_eq!(gutter(Some(0.0)), "    ▸");
+    assert_eq!(gutter(Some(0.5)), "  ▸  ");
+    assert_eq!(gutter(Some(1.0)), "▸    ");
+    assert_eq!(gutter(Some(2.0)), "▸    ");
 }

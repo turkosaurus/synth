@@ -351,6 +351,7 @@ mod field {
     pub(super) const SCOPE: &str = "scope";
     pub(super) const HISTORY: &str = "history";
     pub(super) const CYCLES: &str = "cycles";
+    pub(super) const CLARITY: &str = "clarity";
     pub(super) const SPECTRUM: &str = "spectrum";
     pub(super) const SIZE: &str = "size";
     pub(super) const HEIGHT: &str = "height";

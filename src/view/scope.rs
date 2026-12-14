@@ -11,38 +11,46 @@ use ratatui::symbols::Marker;
 use ratatui::widgets::canvas::{Canvas, Line as Segment};
 use ratatui::widgets::Widget;
 
-/// The pitch last sounded, and how much of it a window spans.
+/// The pitch found in the source, and how much of it a window spans.
 pub(crate) struct Scope {
     /// cycles of the pitch one window spans
     cycles: f32,
-    /// kept after the key lifts, so a release tail stays triggered
+    /// seconds a window spans when no pitch is found
+    fallback: f32,
     hz: Option<f32>,
 }
 
 impl Scope {
-    /// A scope drawing `cycles` of the pitch. A window needs one more
-    /// cycle of history than it draws to find its trigger in.
-    pub(crate) fn new(cycles: f32) -> Self {
-        Self { cycles, hz: None }
-    }
-
-    /// The pitch to trigger on; `None` keeps the last one.
-    pub(crate) fn tune(&mut self, hz: Option<f32>) {
-        if let Some(hz) = hz.filter(|hz| *hz > 0.0) {
-            self.hz = Some(hz);
+    /// A scope drawing `cycles` of the pitch, or `fallback` seconds without
+    /// one. A window needs one more cycle of history than it draws to find
+    /// its trigger in.
+    pub(crate) fn new(cycles: f32, fallback: f32) -> Self {
+        Self {
+            cycles,
+            fallback,
+            hz: None,
         }
     }
 
-    /// `cycles` of the pitch last tuned to from `history`, oldest first,
-    /// starting on the newest rising zero crossing that leaves room for all
-    /// of them; empty before any pitch is known.
+    /// The pitch to trigger on; `None` falls back to a fixed window.
+    pub(crate) fn tune(&mut self, hz: Option<f32>) {
+        self.hz = hz.filter(|hz| *hz > 0.0);
+    }
+
+    pub(crate) fn hz(&self) -> Option<f32> {
+        self.hz
+    }
+
+    /// `cycles` of the pitch, or the fallback span, from `history`, oldest
+    /// first, starting on the newest rising zero crossing that leaves room
+    /// for all of it.
     pub(crate) fn window<'a>(&self, history: &'a [f32], sample_rate: f32) -> &'a [f32] {
-        let Some(hz) = self.hz else {
-            return &[];
+        let span = match self.hz {
+            Some(hz) => self.cycles / hz,
+            None => self.fallback,
         };
         // rounded by hand: f32::round is not in core
-        let len = (self.cycles * sample_rate / hz + 0.5) as usize;
-        window(history, len)
+        window(history, (span * sample_rate + 0.5) as usize)
     }
 }
 
@@ -59,16 +67,39 @@ fn window(samples: &[f32], len: usize) -> &[f32] {
     &samples[start..start + len]
 }
 
-/// `wave` across the whole area on a fixed -1..1 axis, so clipping reads as
-/// a flat top rather than being scaled away. Braille gives each cell 2x4
-/// dots, and joining samples keeps a high pitch from drawing as dots.
+/// `wave` across the whole area but a one-column gutter on its left, on a
+/// fixed -1..1 axis, so clipping reads as a flat top rather than being
+/// scaled away. Braille gives each cell 2x4 dots, and joining samples keeps
+/// a high pitch from drawing as dots.
 pub(crate) struct Oscilloscope<'a> {
     /// oldest first, already triggered
     pub(crate) wave: &'a [f32],
+    /// where the pitch sits in the gutter, from 0 at the bottom to 1 at
+    /// the top; `None` leaves it empty
+    pub(crate) marker: Option<f32>,
+}
+
+/// The pitch marker's row from the top of `rows`, for a `height` from 0 at
+/// the bottom to 1 at the top.
+fn marker_row(height: f32, rows: u16) -> u16 {
+    let below = height.clamp(0.0, 1.0) * f32::from(rows.saturating_sub(1)) + 0.5;
+    rows.saturating_sub(1) - below as u16
 }
 
 impl Widget for Oscilloscope<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
+        if area.is_empty() {
+            return;
+        }
+        if let Some(height) = self.marker {
+            let y = area.top() + marker_row(height, area.height);
+            buf[(area.left(), y)].set_symbol("▸").set_fg(Color::Green);
+        }
+        let area = Rect {
+            x: area.x + 1,
+            width: area.width - 1,
+            ..area
+        };
         let wave = self.wave;
         Canvas::default()
             .marker(Marker::Braille)

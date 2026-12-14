@@ -525,6 +525,7 @@ fn ordered(
 /// The tables under `tui` and their names, for checks and errors.
 const LATENCY: &str = "config.lua tui meter_latency";
 const FPS: &str = "config.lua tui meter_fps";
+const SCOPE: &str = "config.lua tui scope";
 const STAGES: [&str; 5] = [
     field::INPUT,
     field::MIDI,
@@ -605,6 +606,7 @@ fn settings(lua: &mlua::Lua, table: &mlua::Table) -> Result<Config, Error> {
     let input_audio: mlua::Table = table.get::<mlua::Table>(field::INPUT)?.get(field::AUDIO)?;
     let source: mlua::Table = tui.get(field::SOURCE)?;
     let scope: mlua::Table = tui.get(field::SCOPE)?;
+    let (pitch_floor, pitch_ceil) = ordered(&scope, SCOPE, field::FLOOR, field::CEIL)?;
     let spectrum: mlua::Table = tui.get(field::SPECTRUM)?;
     let size: usize = spectrum.get(field::SIZE)?;
     if !size.is_power_of_two() {
@@ -657,6 +659,10 @@ fn settings(lua: &mlua::Lua, table: &mlua::Table) -> Result<Config, Error> {
             source_tee: within(&source, field::TEE)?,
             scope_history: within(&scope, field::HISTORY)?,
             scope_cycles: scope.get(field::CYCLES)?,
+            scope_window: within(&scope, field::WINDOW)?,
+            scope_clarity: scope.get(field::CLARITY)?,
+            scope_floor_hz: pitch_floor as f32,
+            scope_ceil_hz: pitch_ceil as f32,
             spectrum_size: size,
             spectrum_floor_db: spectrum.get(field::FLOOR)?,
             spectrum_height: spectrum.get(field::HEIGHT)?,

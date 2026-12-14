@@ -27,6 +27,7 @@ use crate::spec::{Budget, Freqs, Key, Keymap, StreamName, TuiConfig};
 
 use super::fft::Transform;
 use super::meter::{self, Activity, Meter};
+use super::pitch::Pitch;
 use super::scope::{Oscilloscope, Scope};
 use super::spectrum::Spectrum;
 
@@ -252,7 +253,13 @@ fn drive(
     let hearing = sources.is_open(StreamName::InputAudio.name());
     let mut activity = Activity::default();
     let history = sources.sample_rate() * config.scope_history.as_secs_f32();
-    let mut scope = Scope::new(config.scope_cycles);
+    let mut scope = Scope::new(config.scope_cycles, config.scope_window.as_secs_f32());
+    let mut pitch = Pitch::new(
+        config.scope_floor_hz,
+        config.scope_ceil_hz,
+        config.scope_clarity,
+        sources.sample_rate(),
+    );
     let mut transform = Transform::new(config.spectrum_size);
     // one window for both views: long enough to find the scope's trigger
     // in, and to fill a transform
@@ -287,12 +294,18 @@ fn drive(
         transform
             .update(sources.recent())
             .context("transforming the spectrum")?;
-        scope.tune(glance.sounding.and_then(|note| still.freqs.hz(note)));
         let source = sources.to_string();
         let sample_rate = sources.sample_rate();
         let recent = sources.recent();
+        scope.tune(
+            pitch
+                .find(recent, sample_rate)
+                .context("finding the scope's pitch")?,
+        );
         let view = View {
             wave: scope.window(recent, sample_rate),
+            hz: scope.hz(),
+            marker: scope.hz().map(|hz| pitch.height(hz)),
             source: &source,
             transform: &transform,
             sample_rate,
@@ -402,6 +415,10 @@ fn code(key: Key) -> KeyCode {
 struct View<'a> {
     /// the scope's window, oldest first
     wave: &'a [f32],
+    /// the pitch found in the scope's source
+    hz: Option<f32>,
+    /// where `hz` sits on the scope's marker, 0 to 1
+    marker: Option<f32>,
     /// what the scope and spectrum read, for their titles
     source: &'a str,
     transform: &'a Transform,
@@ -538,6 +555,8 @@ fn status(
 fn draw(frame: &mut Frame, view: &View) {
     let View {
         wave,
+        hz,
+        marker,
         source,
         transform,
         sample_rate,
@@ -595,10 +614,12 @@ fn draw(frame: &mut Frame, view: &View) {
     .spacing(Spacing::Overlap(1))
     .areas(scope_area);
 
-    let scope_block = pane().title(format!(" scope: {source} "));
+    let scope_block = pane()
+        .title(format!(" scope: {source} "))
+        .title(Line::from(format!(" {} ", tuning(hz, wave.len(), sample_rate))).right_aligned());
     let scope_inner = scope_block.inner(scope_area);
     frame.render_widget(scope_block, scope_area);
-    frame.render_widget(Oscilloscope { wave }, scope_inner);
+    frame.render_widget(Oscilloscope { wave, marker }, scope_inner);
 
     let spectrum = Spectrum {
         amplitudes: transform.amplitudes(),
@@ -1081,6 +1102,29 @@ fn range(frame: &mut Frame, area: Rect, stage: &Stage, scale: Scale) {
             cell.set_symbol(symbol).set_fg(colour);
         }
     }
+}
+
+/// The scope's pitch, by its nearest equal-tempered name, and its window's
+/// span: `A4 · 440 Hz · 9.1 ms`, or `— · 20 ms` with no pitch.
+fn tuning(hz: Option<f32>, samples: usize, sample_rate: f32) -> String {
+    let ms = 1000.0 * samples as f32 / sample_rate;
+    let ms = if ms < 10.0 {
+        format!("{ms:.1} ms")
+    } else {
+        format!("{ms:.0} ms")
+    };
+    let Some(hz) = hz else {
+        return format!("— · {ms}");
+    };
+    let note = (69.0 + 12.0 * (hz / 440.0).log2())
+        .round()
+        .clamp(0.0, 127.0) as u8;
+    let hz = if hz < 100.0 {
+        format!("{hz:.1} Hz")
+    } else {
+        format!("{hz:.0} Hz")
+    };
+    format!("{} · {hz} · {ms}", name(note))
 }
 
 fn name(note: u8) -> String {

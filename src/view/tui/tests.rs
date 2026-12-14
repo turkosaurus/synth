@@ -243,3 +243,11 @@ fn the_status_line_says_which_midi_ports_play() {
     let line = status(&snap, None, None, 60, "", &config).to_string();
     assert!(line.ends_with(" fps"), "{line}");
 }
+
+#[test]
+fn the_scope_header_names_the_pitch_and_the_span() {
+    assert_eq!(tuning(Some(440.0), 400, 44_000.0), "A4 · 440 Hz · 9.1 ms");
+    assert_eq!(tuning(Some(27.5), 3491, 48_000.0), "A0 · 27.5 Hz · 73 ms");
+    assert_eq!(tuning(Some(452.0), 96, 48_000.0), "A4 · 452 Hz · 2.0 ms");
+    assert_eq!(tuning(None, 960, 48_000.0), "— · 20 ms");
+}

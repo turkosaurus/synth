@@ -3,7 +3,7 @@
 -- { key, { ...settings }, comment = ... }, whose LuaLS class is named for
 -- its path: `tui.source` is synth.ConfigTuiSource.
 return {
-	{ "version", "0.27.0", "string", "the release that last changed this file" },
+	{ "version", "0.30.0", "string", "the release that last changed this file" },
 	{ "buffer_frames", 0, "integer", "audio callback frames (0: system default)" },
 	{ "queue", 256, "integer", "events queued from input.* for the audio thread" },
 	{
@@ -119,6 +119,15 @@ return {
 				{
 					{ "history", 250, "number", "ms of the source kept to find a trigger in" },
 					{ "cycles", 2, "number", "cycles of the sounding pitch the window spans" },
+					{ "window", 20, "number", "ms the window spans when no pitch is found" },
+					{
+						"clarity",
+						0.9,
+						"number",
+						"0 to 1, how alike one period must be to the next to count as a pitch",
+					},
+					{ "floor", 27.5, "number", "hz, the lowest pitch found, at the bottom of the marker" },
+					{ "ceil", 4186, "number", "hz, the highest pitch found, at the top of the marker" },
 				},
 			},
 			{

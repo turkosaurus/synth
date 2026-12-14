@@ -135,6 +135,10 @@ fn the_defaults_are_the_built_in_file() {
     assert_eq!(config.tui.source_tee, Duration::from_millis(100));
     assert_eq!(config.tui.scope_history, Duration::from_millis(250));
     assert_eq!(config.tui.scope_cycles, 2.0);
+    assert_eq!(config.tui.scope_window, Duration::from_millis(20));
+    assert_eq!(config.tui.scope_clarity, 0.9);
+    assert_eq!(config.tui.scope_floor_hz, 27.5);
+    assert_eq!(config.tui.scope_ceil_hz, 4186.0);
     assert_eq!(config.tui.spectrum_size, 4096);
     assert_eq!(config.tui.spectrum_floor_db, -60.0);
     assert_eq!(config.tui.spectrum_height, 50.0);
@@ -600,6 +604,22 @@ fn a_bad_value_is_named() {
         (
             "return { tui = { scope = { history = 0 } } }",
             "config.lua: tui.scope.history is 0; must be 1 to 10000",
+        ),
+        (
+            "return { tui = { scope = { window = 0 } } }",
+            "config.lua: tui.scope.window is 0; must be 1 to 10000",
+        ),
+        (
+            "return { tui = { scope = { clarity = 2 } } }",
+            "config.lua: tui.scope.clarity is 2; must be 0 to 1",
+        ),
+        (
+            "return { tui = { scope = { floor = 0 } } }",
+            "config.lua: tui.scope.floor is 0; must be 1 to 20000",
+        ),
+        (
+            "return { tui = { scope = { floor = 500, ceil = 400 } } }",
+            "config.lua: tui.scope: `floor` is 500, `ceil` is 400; `floor` must be below `ceil`",
         ),
         (
             "return { tui = { spectrum = { size = 128 } } }",
