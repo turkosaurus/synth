@@ -1,4 +1,4 @@
-//! What the inputs log: `input.keyboard` and `input.midi`.
+//! What the inputs log: `input.keyboard`, `input.midi`, and `input.picker`.
 
 use tracing::{debug, info, warn};
 
@@ -22,6 +22,10 @@ pub(crate) fn note_off(source: &Source, instrument: &str, note: u8) {
             debug!(target: "input.midi", device, note, instrument, "note off");
         }
     }
+}
+
+pub(crate) fn picked(instrument: &str) {
+    info!(target: "input.picker", instrument, "picked");
 }
 
 pub(crate) fn port_opened(port: &str) {

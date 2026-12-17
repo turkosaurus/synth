@@ -22,7 +22,8 @@ use crate::audio::{Fault, Faults, Snapshot, Stats};
 use crate::input::keyboard::{Gating, Kind, Stroke};
 use crate::log::queue::{Event, Queue};
 use crate::session::{
-    Glance, Input, Jump, Latency, Msg, Scroll, Session, Sources, Split, Spread, Timing, Window,
+    Focus, Glance, Input, Jump, Latency, Msg, Picker, Scroll, Session, Sources, Split, Spread,
+    Timing, Window,
 };
 use crate::spec::{Budget, Freqs, Key, Keymap, Severity, StreamName, TuiConfig};
 
@@ -37,12 +38,14 @@ mod keys;
 mod latency;
 mod log_pane;
 mod meters;
+mod picker;
 
-use self::draw::{draw, View};
+use self::draw::{draw, pane, View};
 use self::keys::{label, stroke};
 use self::latency::{latency_rows, stages, Scale, Stage};
 use self::log_pane::{log_section, scroll_log, Look};
 use self::meters::{bar, health, level_label};
+use self::picker::{first, picker, picker_state};
 
 const POPUP_FILL: Color = Color::Yellow;
 const POPUP_INK: Color = Color::Black;
@@ -51,6 +54,8 @@ const VALUE_WIDTH: u16 = 16;
 const LABEL_WIDTH: u16 = 6;
 const INPUT_WIDTH: u16 = LABEL_WIDTH + COLUMN_GAP + VALUE_WIDTH + 2;
 const COLUMN_GAP: u16 = 2;
+/// the picked mark and both borders
+const PICKER_MARGIN: usize = 4;
 const SPARK_ROWS: u16 = 2;
 const METER_ROWS: u16 = 4 + SPARK_ROWS;
 /// the header and five stages
@@ -105,6 +110,8 @@ pub fn run(
             .join("  "),
         look: Look::now(),
         log_at: Area::default(),
+        instruments: session.instruments.to_vec(),
+        picker_at: Area::default(),
     };
     let mut log = Log::new(config.log_rows.into(), config.log_history, least);
     let timestamp = crate::log::queue::timestamp();
@@ -150,7 +157,10 @@ pub fn run(
                     &done,
                     tx,
                     &view,
-                    &still.log_at,
+                    Areas {
+                        log: &still.log_at,
+                        picker: &still.picker_at,
+                    },
                 );
                 view.unpark();
                 read
@@ -180,6 +190,11 @@ enum Read {
         column: u16,
         row: u16,
     },
+    /// the left button went down on a cell
+    Click {
+        column: u16,
+        row: u16,
+    },
 }
 
 /// Where the view last drew the log section, divider included, for the
@@ -195,11 +210,43 @@ impl Area {
         self.0.store(packed, Ordering::Relaxed);
     }
 
-    fn contains(&self, column: u16, row: u16) -> bool {
+    fn rect(&self) -> Rect {
         let packed = self.0.load(Ordering::Relaxed);
         let part = |at: u32| (packed >> (48 - 16 * at)) as u16;
-        let area = Rect::new(part(0), part(1), part(2), part(3));
-        area.contains(ratatui::layout::Position::new(column, row))
+        Rect::new(part(0), part(1), part(2), part(3))
+    }
+
+    fn contains(&self, column: u16, row: u16) -> bool {
+        self.rect()
+            .contains(ratatui::layout::Position::new(column, row))
+    }
+}
+
+/// Where the view last drew each pane the pointer can give focus to.
+#[derive(Clone, Copy)]
+struct Areas<'a> {
+    log: &'a Area,
+    /// the picker's pane, borders included
+    picker: &'a Area,
+}
+
+impl Areas<'_> {
+    fn focus(self, column: u16, row: u16) -> Focus {
+        match (column, row) {
+            _ if self.picker.contains(column, row) => Focus::Picker,
+            _ if self.log.contains(column, row) => Focus::Log,
+            _ => Focus::None,
+        }
+    }
+
+    /// The instrument listed at `row` of the picker, as drawn with its
+    /// cursor on `cursor`.
+    fn entry(self, column: u16, row: u16, cursor: usize) -> Option<usize> {
+        let inner = pane().inner(self.picker.rect());
+        if !inner.contains(ratatui::layout::Position::new(column, row)) {
+            return None;
+        }
+        Some(first(cursor, inner.height) + usize::from(row - inner.y))
     }
 }
 
@@ -229,6 +276,10 @@ impl Source for Console {
                     let lines = match mouse.kind {
                         event::MouseEventKind::ScrollUp => 1,
                         event::MouseEventKind::ScrollDown => -1,
+                        event::MouseEventKind::Down(event::MouseButton::Left) => {
+                            out.push((Read::Click { column, row }, Instant::now()));
+                            continue;
+                        }
                         _ => {
                             out.push((Read::Pointer { column, row }, Instant::now()));
                             continue;
@@ -253,14 +304,12 @@ fn read(
     done: &AtomicBool,
     mut tx: rtrb::Producer<Glance>,
     view: &Thread,
-    log_at: &Area,
+    areas: Areas,
 ) -> anyhow::Result<()> {
     let mut shown = input.model().glance();
     let mut keys = Vec::with_capacity(KEYS);
     let mut pointer = None;
-    // the log, the only scrollable window, has focus until the pointer
-    // goes elsewhere
-    let mut over = true;
+    let mut focus = Focus::default();
     loop {
         // SIGTERM and SIGHUP only set a flag; leaving here restores the
         // terminal through the same path as the quit key
@@ -275,30 +324,34 @@ fn read(
             return Err(error);
         }
         for &(got, read) in &keys {
+            if let Read::Wheel { column, row, .. }
+            | Read::Pointer { column, row }
+            | Read::Click { column, row } = got
+            {
+                pointer = Some((column, row));
+            }
+            // checked at each read, since a redraw can move a pane under a
+            // pointer that stayed put
+            let now = pointer.map_or(focus, |(column, row)| areas.focus(column, row));
+            if now != focus {
+                focus = now;
+                let _ = input.update(Msg::Pointer(focus));
+            }
             let msg = match got {
                 Read::Key(key) => match stroke(key) {
                     Some(stroke) => Msg::Key(stroke, read),
                     None => continue,
                 },
-                Read::Wheel { lines, column, row } => {
-                    pointer = Some((column, row));
-                    if !log_at.contains(column, row) {
-                        continue;
+                Read::Wheel { lines, .. } if focus != Focus::None => Msg::Scroll(lines),
+                Read::Click { column, row } => {
+                    let cursor = input.model().picker.cursor;
+                    match areas.entry(column, row, cursor) {
+                        Some(index) => Msg::Pick(index),
+                        None => continue,
                     }
-                    Msg::Scroll(lines)
                 }
-                Read::Pointer { column, row } => {
-                    pointer = Some((column, row));
-                    continue;
-                }
+                Read::Wheel { .. } | Read::Pointer { .. } => continue,
             };
-            // checked at each key, since a redraw can move the log under a
-            // pointer that stayed put
-            let now = pointer.map_or(over, |(column, row)| log_at.contains(column, row));
-            if now != over {
-                over = now;
-                let _ = input.update(Msg::Pointer(over));
-            }
             if input.update(msg).is_break() {
                 return Ok(());
             }
@@ -339,6 +392,9 @@ struct Still {
     midi: String,
     look: Look,
     log_at: Area,
+    /// each instrument's label, by index
+    instruments: Vec<String>,
+    picker_at: Area,
 }
 
 /// The parts of a session the view reads while the input thread has the
@@ -450,6 +506,8 @@ fn drive(
             log: &log,
             look: &still.look,
             log_at: &still.log_at,
+            instruments: &still.instruments,
+            picker_at: &still.picker_at,
         };
         terminal.draw(|frame| draw(frame, &view))?;
         timing.drawn(Instant::now());

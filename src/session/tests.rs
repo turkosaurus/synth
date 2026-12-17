@@ -19,6 +19,7 @@ pub(crate) fn model() -> Model {
         page_down: vec![Key::PageDown],
         scroll_top: vec![Key::Home],
         scroll_end: vec![Key::End],
+        pick: vec![Key::Enter],
         help: vec![Key::Char('?')],
         quit: vec![Key::Char('q')],
         quit_now: vec![Key::Ctrl('c'), Key::Ctrl('d')],
@@ -32,7 +33,7 @@ pub(crate) fn model() -> Model {
         instruments: vec![0],
     };
     Model {
-        keyboard: Keyboard::new(keymap, Gating::Held),
+        keyboard: Keyboard::new(keymap, Gating::Held, 0),
         freqs: crate::spec::Freqs::unchecked([0.0; 128]),
         help: false,
         asking: false,
@@ -43,7 +44,8 @@ pub(crate) fn model() -> Model {
         streams: vec![2],
         page: 4,
         scroll: Scroll::default(),
-        over_log: true,
+        focus: Focus::Log,
+        picker: Picker::new(3, 0),
     }
 }
 
@@ -199,7 +201,7 @@ fn ctrl_c_quits_with_or_without_the_overlay() {
 fn input_never_allocates_and_reports_a_full_queue() {
     let mut fixed = model();
     // a zero gate is due at the next tick
-    fixed.keyboard = Keyboard::new(fixed.keyboard.keymap().clone(), Gating::Fixed);
+    fixed.keyboard = Keyboard::new(fixed.keyboard.keymap().clone(), Gating::Fixed, 0);
     for model in [model(), fixed] {
         never_allocates(model);
     }
@@ -220,6 +222,7 @@ fn never_allocates(model: Model) {
             labels: Arc::from([]),
             from: crate::input::Source::Keyboard,
         },
+        Arc::new(AtomicUsize::new(0)),
     );
     let release = Msg::Key(
         Stroke {
@@ -363,18 +366,18 @@ fn named(key: Key) -> Msg {
 #[test]
 fn scroll_keys_move_the_log_only_with_the_pointer_over_it() {
     let mut model = model();
-    send(&mut model, Msg::Pointer(false));
+    send(&mut model, Msg::Pointer(Focus::None));
     send(&mut model, named(Key::Up));
     send(&mut model, named(Key::PageUp));
     assert_eq!(model.glance().scroll, Scroll::default());
-    send(&mut model, Msg::Pointer(true));
+    send(&mut model, Msg::Pointer(Focus::Log));
     assert!(send(&mut model, named(Key::Up)).is_empty());
     send(&mut model, named(Key::PageUp));
     send(&mut model, named(Key::PageUp));
     send(&mut model, named(Key::Down));
     send(&mut model, named(Key::PageDown));
     assert_eq!(model.glance().scroll.lines, 1 + 4 + 4 - 1 - 4);
-    send(&mut model, Msg::Pointer(false));
+    send(&mut model, Msg::Pointer(Focus::None));
     send(&mut model, named(Key::PageUp));
     assert_eq!(model.glance().scroll.lines, 4);
 }
@@ -390,7 +393,7 @@ fn the_wheel_moves_a_line_wherever_the_input_thread_sends_it() {
 #[test]
 fn a_jump_to_an_end_restarts_the_lines_after_it() {
     let mut model = model();
-    send(&mut model, Msg::Pointer(true));
+    send(&mut model, Msg::Pointer(Focus::Log));
     send(&mut model, named(Key::Up));
     send(&mut model, named(Key::Home));
     assert_eq!(model.glance().scroll.jump, Jump::Top);
@@ -420,4 +423,142 @@ fn a_new_device_gets_a_file_and_an_existing_one_is_kept() {
     std::fs::write(&file, "-- mine").unwrap();
     assert!(capture(&dir, &names).is_empty());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "-- mine");
+}
+
+fn released(ch: char) -> Msg {
+    Msg::Key(
+        Stroke {
+            key: Key::Char(ch),
+            kind: Kind::Release,
+            ctrl: false,
+        },
+        read(),
+    )
+}
+
+fn on(instrument: usize) -> Cmd {
+    Cmd::Play(
+        Event::NoteOn {
+            instrument,
+            note: 60,
+            velocity: 100,
+        },
+        Origin::Key { read: read() },
+    )
+}
+
+#[test]
+fn the_scroll_keys_move_the_pickers_cursor_only_while_it_has_focus() {
+    let mut model = model();
+    send(&mut model, Msg::Pointer(Focus::None));
+    send(&mut model, named(Key::Down));
+    assert_eq!(model.glance().picker.cursor, 0);
+    send(&mut model, Msg::Pointer(Focus::Picker));
+    for (key, cursor) in [
+        (Key::Down, 1),
+        (Key::Down, 2),
+        (Key::Down, 2),
+        (Key::Up, 1),
+        (Key::Home, 0),
+        (Key::Up, 0),
+        (Key::End, 2),
+        (Key::PageUp, 0),
+        (Key::PageDown, 2),
+    ] {
+        assert!(send(&mut model, named(key)).is_empty());
+        assert_eq!(model.glance().picker.cursor, cursor, "{key:?}");
+    }
+    assert_eq!(model.glance().picker.picked, 0);
+    assert_eq!(model.glance().scroll, Scroll::default());
+}
+
+#[test]
+fn the_pick_key_plays_the_cursors_instrument_from_then_on() {
+    let mut model = model();
+    send(&mut model, Msg::Pointer(Focus::Picker));
+    assert_eq!(send(&mut model, key('a', false)), [on(0)]);
+    send(&mut model, released('a'));
+    send(&mut model, named(Key::Down));
+    let read = Origin::Key { read: read() };
+    assert_eq!(
+        send(&mut model, named(Key::Enter)),
+        [
+            Cmd::Pick(1),
+            Cmd::Play(Event::AllNotesOff { instrument: 0 }, read),
+        ]
+    );
+    assert_eq!(model.glance().picker.picked, 1);
+    assert!(send(&mut model, named(Key::Enter)).is_empty());
+    send(&mut model, Msg::Pointer(Focus::None));
+    assert_eq!(send(&mut model, key('s', false)), []);
+    assert_eq!(send(&mut model, key('a', false)), [on(1)]);
+}
+
+#[test]
+fn the_pick_key_does_nothing_away_from_the_picker() {
+    let mut model = model();
+    model.picker.cursor = 2;
+    assert!(send(&mut model, named(Key::Enter)).is_empty());
+    assert_eq!(model.glance().picker.picked, 0);
+}
+
+#[test]
+fn a_click_picks_its_entry_and_one_past_the_end_is_ignored() {
+    let mut model = model();
+    assert!(send(&mut model, Msg::Pick(3)).is_empty());
+    assert_eq!(
+        send(&mut model, Msg::Pick(2)),
+        [
+            Cmd::Pick(2),
+            Cmd::Play(Event::AllNotesOff { instrument: 0 }, Origin::Release),
+        ]
+    );
+    let picker = model.glance().picker;
+    assert_eq!((picker.cursor, picker.picked), (2, 2));
+}
+
+#[test]
+fn the_wheel_moves_the_pickers_cursor_while_it_has_focus() {
+    let mut model = model();
+    send(&mut model, Msg::Pointer(Focus::Picker));
+    send(&mut model, Msg::Scroll(-2));
+    send(&mut model, Msg::Scroll(1));
+    assert_eq!(model.glance().picker.cursor, 1);
+    assert_eq!(model.glance().scroll, Scroll::default());
+}
+
+#[test]
+fn a_pick_reaches_midi_without_allocating() {
+    let mut input = Input::detached(model());
+    let info = allocation_counter::measure(|| {
+        let _ = input.update(Msg::Pick(2));
+    });
+    assert_eq!(info.count_total, 0);
+    assert_eq!(input.picked(), 2);
+}
+
+#[test]
+fn the_picker_starts_on_the_keyboards_instrument_else_midis() {
+    let scene = |source: &str| crate::script::load_source(source, "song.lua", 48000).unwrap();
+    let keys = scene(
+        r#"
+local first = synth.instrument({ name = "first" })
+local lead = synth.instrument({ name = "lead" })
+local keys = synth.input.keyboard()
+keys:connect(lead)
+return synth.scene({ input = { keys }, play = { synth.sequence({ steps = { first:note(60) } }) } })
+"#,
+    );
+    assert_eq!(preselected(&keys), 1);
+    let midi = scene(
+        r#"
+local first = synth.instrument({ name = "first" })
+local pads = synth.instrument({ name = "pads" })
+local midi = synth.input.midi()
+midi:connect(pads)
+return synth.scene({ input = { midi }, play = { synth.sequence({ steps = { first:note(60) } }) } })
+"#,
+    );
+    assert_eq!(preselected(&midi), 1);
+    assert_eq!(preselected(&scene("return synth.scene({})")), 0);
 }

@@ -40,6 +40,8 @@ pub(super) struct View<'a> {
     pub(super) log: &'a Log,
     pub(super) look: &'a Look,
     pub(super) log_at: &'a Area,
+    pub(super) instruments: &'a [String],
+    pub(super) picker_at: &'a Area,
 }
 
 /// The buffer the device gave, and whether it differs from the one asked
@@ -150,6 +152,8 @@ pub(super) fn draw(frame: &mut Frame, view: &View) {
         log,
         look,
         log_at,
+        instruments,
+        picker_at,
     } = *view;
 
     let footer = [
@@ -174,12 +178,17 @@ pub(super) fn draw(frame: &mut Frame, view: &View) {
     .spacing(Spacing::Overlap(1))
     .areas(frame.area());
 
-    // input is sized to its table; the section beside it takes the rest, so
-    // widening the window grows that one and leaves the table alone
-    let [input_area, scope_area] =
-        Layout::horizontal([Constraint::Length(INPUT_WIDTH), Constraint::Min(0)])
-            .spacing(Spacing::Overlap(1))
-            .areas(input_area);
+    // input is sized to its table and the picker to its names; the section
+    // beside them takes the rest, so widening the window grows that one
+    let widest = instruments.iter().map(|name| name.chars().count()).max();
+    let picker_width = (widest.unwrap_or(0) + PICKER_MARGIN) as u16;
+    let [input_area, picker_area, scope_area] = Layout::horizontal([
+        Constraint::Length(INPUT_WIDTH),
+        Constraint::Length(picker_width),
+        Constraint::Min(0),
+    ])
+    .spacing(Spacing::Overlap(1))
+    .areas(input_area);
 
     let height = config.spectrum_height.round() as u16;
     let [scope_area, spectrum_area] = Layout::vertical([
@@ -213,6 +222,15 @@ pub(super) fn draw(frame: &mut Frame, view: &View) {
     let input_inner = input_block.inner(input_area);
     frame.render_widget(input_block, input_area);
     frame.render_widget(state(keymap, glance, freqs, gating), input_inner);
+    let picker_block = pane().title(" instrument ");
+    let picker_inner = picker_block.inner(picker_area);
+    frame.render_widget(picker_block, picker_area);
+    frame.render_stateful_widget(
+        picker(instruments, &glance.picker, glance.focus),
+        picker_inner,
+        &mut picker_state(&glance.picker, picker_inner.height),
+    );
+    picker_at.set(picker_area);
     // bound so its inner area can be split: the gauges and the sparkline sit
     // inside one border rather than carrying one each
     let stats_block = pane().title(" stats ");
@@ -423,6 +441,7 @@ pub(super) fn help(keymap: &Keymap) -> Vec<Line<'static>> {
         ("page down", keys(&keymap.page_down)),
         ("scroll to top", keys(&keymap.scroll_top)),
         ("scroll to end", keys(&keymap.scroll_end)),
+        ("pick", keys(&keymap.pick)),
         ("help", keys(&keymap.help)),
         ("quit", keys(&keymap.quit)),
         ("quit now", keys(&keymap.quit_now)),

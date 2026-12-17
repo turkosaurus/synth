@@ -67,6 +67,9 @@ pub(crate) struct Keymap {
     pub page_down: Vec<Key>,
     pub scroll_top: Vec<Key>,
     pub scroll_end: Vec<Key>,
+    /// Picks the instrument under the picker's cursor, while the picker
+    /// has focus; the scroll keys move the cursor.
+    pub pick: Vec<Key>,
     pub help: Vec<Key>,
     /// Asks before quitting.
     pub quit: Vec<Key>,

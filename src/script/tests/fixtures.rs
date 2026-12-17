@@ -125,10 +125,10 @@ fn every_stock_scene_loads_clean_from_disk_and_from_memory() {
         }
         let scene = load(&home.join(path), 48000, Some(&home), warn()).unwrap();
         assert!(scene.clean(), "{path}: {:?}", scene.diagnostics);
-        let scene = load_in(source, path, 48000, None, None, warn()).unwrap();
+        let scene = load_in(source, path, 48000, None, None, warn(), false).unwrap();
         assert!(scene.clean(), "{path} from memory: {:?}", scene.diagnostics);
     }
-    assert!(load_default(48000, None, warn()).unwrap().clean());
+    assert!(live(None, 48000, None, warn()).unwrap().clean());
 }
 
 #[test]

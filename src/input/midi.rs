@@ -4,6 +4,8 @@
 //! sink, so MIDI never waits on the keyboard or the view.
 
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
 
 use crate::spec::{Device, Event, MidiInput};
@@ -15,12 +17,11 @@ const PASS_THROUGH: [&str; 3] = ["Midi Through", "IAC Driver", "Network Session"
 const NOTE_OFF: u8 = 0x80;
 const NOTE_ON: u8 = 0x90;
 
-/// One input's filter and connections.
+/// One input's filter.
 #[derive(Clone, Debug, PartialEq)]
 struct Route {
     /// 1 to 16; `None` takes every channel
     channel: Option<u8>,
-    instruments: Vec<usize>,
 }
 
 /// Every input on one device.
@@ -28,10 +29,9 @@ struct Route {
 pub(crate) struct Routes(Vec<Route>);
 
 impl Routes {
-    /// Hands `play` the events `message` makes: one per instrument of each
-    /// input whose channel it is on. Anything but a note on or off makes
-    /// none.
-    pub(crate) fn events(&self, message: &[u8], mut play: impl FnMut(Event)) {
+    /// Hands `play` the event `message` makes on `instrument` when it is on
+    /// any input's channel. Anything but a note on or off makes none.
+    pub(crate) fn events(&self, message: &[u8], instrument: usize, mut play: impl FnMut(Event)) {
         let &[status, note, velocity] = message else {
             return;
         };
@@ -45,23 +45,21 @@ impl Routes {
             (NOTE_ON, _) => true,
             _ => return,
         };
-        let routes = self
+        let heard = self
             .0
             .iter()
-            .filter(|route| route.channel.is_none_or(|wanted| wanted == channel));
-        for route in routes {
-            for &instrument in &route.instruments {
-                play(if on {
-                    Event::NoteOn {
-                        instrument,
-                        note,
-                        velocity,
-                    }
-                } else {
-                    Event::NoteOff { instrument, note }
-                });
-            }
+            .any(|route| route.channel.is_none_or(|wanted| wanted == channel));
+        if !heard {
+            return;
         }
+        play(match on {
+            true => Event::NoteOn {
+                instrument,
+                note,
+                velocity,
+            },
+            false => Event::NoteOff { instrument, note },
+        });
     }
 }
 
@@ -150,7 +148,6 @@ impl Plan {
             for port in ports.unwrap_or_default() {
                 plan.ports[port].routes.0.push(Route {
                     channel: input.channel,
-                    instruments: input.instruments.clone(),
                 });
             }
         }
@@ -309,18 +306,20 @@ pub(crate) struct Connection {
 }
 
 /// Open `port` on the machine's MIDI, handing `sink` each event its
-/// routes make and when its message arrived.
-pub(crate) fn open<F>(port: Port, sink: F) -> Result<Connection, String>
+/// routes make on the instrument `pick` holds, and when its message
+/// arrived.
+pub(crate) fn open<F>(port: Port, pick: Arc<AtomicUsize>, sink: F) -> Result<Connection, String>
 where
     F: FnMut(Event, Instant) + Send + 'static,
 {
-    open_on(&Midir, port, sink)
+    open_on(&Midir, port, pick, sink)
 }
 
 /// [`open`] on `system`.
 pub(crate) fn open_on<F>(
     system: &impl System,
     port: Port,
+    pick: Arc<AtomicUsize>,
     mut sink: F,
 ) -> Result<Connection, String>
 where
@@ -329,7 +328,8 @@ where
     let routes = port.routes;
     let message = move |message: &[u8]| {
         let read = Instant::now();
-        routes.events(message, |event| sink(event, read));
+        let instrument = pick.load(Ordering::Relaxed);
+        routes.events(message, instrument, |event| sink(event, read));
     };
     system.connect(&port.name, Box::new(message))
 }

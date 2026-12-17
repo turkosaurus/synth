@@ -11,6 +11,7 @@ mod source;
 
 use std::ops::ControlFlow;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -35,12 +36,60 @@ pub(crate) enum Msg {
     Key(Stroke, Instant),
     /// Once per poll: ends every `Fixed` note whose time is up.
     Tick,
-    /// The mouse wheel moved the log pane this many lines toward older
-    /// events, or newer when negative.
+    /// The mouse wheel moved the pane with focus this many lines up, or
+    /// down when negative.
     Scroll(i64),
-    /// Whether the pointer is now over the log, which the scroll keys then
-    /// act on.
-    Pointer(bool),
+    /// The pane the pointer is now over, which the scroll keys then act on.
+    Pointer(Focus),
+    /// A click on the picker's entry for this instrument.
+    Pick(usize),
+}
+
+/// The pane the scroll keys act on: the one under the pointer.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Focus {
+    /// from the start, until the pointer moves
+    #[default]
+    Log,
+    Picker,
+    /// a pane with nothing to scroll
+    None,
+}
+
+/// Every instrument the session baked, by index: a cursor the scroll keys
+/// move, and the one every input plays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Picker {
+    pub(crate) count: usize,
+    pub(crate) cursor: usize,
+    pub(crate) picked: usize,
+}
+
+impl Picker {
+    /// The picker over `count` instruments, on `picked`.
+    pub(crate) fn new(count: usize, picked: usize) -> Self {
+        Self {
+            count,
+            cursor: picked,
+            picked,
+        }
+    }
+
+    /// The whole list fits a pane, so a page reaches an end.
+    fn by(&mut self, by: Move) {
+        match by {
+            Move::Up => self.step(1),
+            Move::Down => self.step(-1),
+            Move::PageUp | Move::Top => self.cursor = 0,
+            Move::PageDown | Move::End => self.cursor = self.count.saturating_sub(1),
+        }
+    }
+
+    /// Moves the cursor `up` entries, or down when negative.
+    fn step(&mut self, up: i64) {
+        let last = self.count.saturating_sub(1) as i64;
+        self.cursor = (self.cursor as i64 - up).clamp(0, last) as usize;
+    }
 }
 
 /// What `update` asks the session to carry out, so `update` itself touches
@@ -49,6 +98,8 @@ pub(crate) enum Msg {
 pub(crate) enum Cmd {
     /// an event, and what caused it, carried to the push so it can be timed
     Play(Event, Origin),
+    /// every input plays this instrument from now on
+    Pick(usize),
 }
 
 /// Everything a view reads. A view gets only `&Model`, so `update` is the
@@ -68,9 +119,8 @@ pub(crate) struct Model {
     /// Lines a page key moves the log pane: the rows it shows.
     pub(crate) page: i64,
     pub(crate) scroll: Scroll,
-    /// whether the log has focus: from the start, then while the pointer
-    /// is over it
-    pub(crate) over_log: bool,
+    pub(crate) focus: Focus,
+    pub(crate) picker: Picker,
 }
 
 /// How the log pane has been asked to move, so the view, which keeps the
@@ -137,10 +187,24 @@ impl Model {
                 if stroke.kind == Kind::Press {
                     self.help = false;
                 }
-                // a scroll key acts only on the log, and only while it has focus
-                let scroll = self.keyboard.scroll(stroke).filter(|_| self.over_log);
-                if let Some(by) = scroll {
-                    self.scroll.by(by, self.page);
+                match (self.focus, self.keyboard.scroll(stroke)) {
+                    (Focus::Log, Some(by)) => {
+                        self.scroll.by(by, self.page);
+                        return ControlFlow::Continue(());
+                    }
+                    (Focus::Picker, Some(by)) => {
+                        self.picker.by(by);
+                        return ControlFlow::Continue(());
+                    }
+                    _ => {}
+                }
+                if self.focus == Focus::Picker && self.keyboard.picks(stroke) {
+                    self.pick(self.picker.cursor, events, cmds);
+                    cmds.extend(
+                        events
+                            .drain(..)
+                            .map(|event| Cmd::Play(event, Origin::Key { read })),
+                    );
                     return ControlFlow::Continue(());
                 }
                 let flow = match self.keyboard.handle(stroke, events) {
@@ -168,16 +232,36 @@ impl Model {
             }
             // plays nothing, so there is no event to time
             Msg::Scroll(lines) => {
-                self.scroll.lines += lines;
+                match self.focus {
+                    Focus::Log => self.scroll.lines += lines,
+                    Focus::Picker => self.picker.step(lines),
+                    Focus::None => {}
+                }
                 return ControlFlow::Continue(());
             }
-            Msg::Pointer(over) => {
-                self.over_log = over;
+            Msg::Pointer(focus) => {
+                self.focus = focus;
                 return ControlFlow::Continue(());
             }
+            Msg::Pick(index) if index < self.picker.count => {
+                self.picker.cursor = index;
+                self.pick(index, events, cmds);
+                (ControlFlow::Continue(()), Origin::Release)
+            }
+            Msg::Pick(_) => return ControlFlow::Continue(()),
         };
         cmds.extend(events.drain(..).map(|event| Cmd::Play(event, origin)));
         flow
+    }
+
+    /// Every input plays `index` from now on.
+    fn pick(&mut self, index: usize, events: &mut Vec<Event>, cmds: &mut Vec<Cmd>) {
+        if index == self.picker.picked {
+            return;
+        }
+        self.keyboard.pick(index, events);
+        self.picker.picked = index;
+        cmds.push(Cmd::Pick(index));
     }
 
     pub(crate) fn glance(&self) -> Glance {
@@ -190,6 +274,8 @@ impl Model {
             asking: self.asking,
             scope: self.scope,
             scroll: self.scroll,
+            focus: self.focus,
+            picker: self.picker,
         }
     }
 }
@@ -208,6 +294,8 @@ pub(crate) struct Glance {
     pub(crate) asking: bool,
     pub(crate) scope: Selection,
     pub(crate) scroll: Scroll,
+    pub(crate) focus: Focus,
+    pub(crate) picker: Picker,
 }
 
 /// One input's end of the rings into the audio callback, owned by the
@@ -259,17 +347,21 @@ impl Ring {
 pub(crate) struct Input {
     model: Model,
     ring: Ring,
+    /// the instrument every MIDI port plays, read on each message
+    pick: Arc<AtomicUsize>,
     events: Vec<Event>,
     cmds: Vec<Cmd>,
 }
 
 impl Input {
-    fn new(model: Model, ring: Ring) -> Self {
+    fn new(model: Model, ring: Ring, pick: Arc<AtomicUsize>) -> Self {
         Self {
             model,
             ring,
+            pick,
             events: Vec::with_capacity(EVENTS),
-            cmds: Vec::with_capacity(EVENTS),
+            // a pick's own, beside the events
+            cmds: Vec::with_capacity(EVENTS + 1),
         }
     }
 
@@ -299,6 +391,11 @@ impl Input {
     fn run(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::Play(event, origin) => self.ring.play(event, origin),
+            Cmd::Pick(index) => {
+                self.pick.store(index, Ordering::Relaxed);
+                let label = self.ring.labels.get(index).map_or("", String::as_str);
+                input::events::picked(label);
+            }
         }
     }
 }
@@ -307,6 +404,7 @@ impl Input {
 impl Input {
     /// An input over `model` whose rings nothing reads.
     pub(crate) fn detached(model: Model) -> Self {
+        let pick = Arc::new(AtomicUsize::new(model.picker.picked));
         let (tx, _) = rtrb::RingBuffer::new(16);
         let (mut stamps, _, _) = audio::timing(1, 16, 1);
         Self::new(
@@ -319,7 +417,13 @@ impl Input {
                 labels: Arc::from([]),
                 from: input::Source::Keyboard,
             },
+            pick,
         )
+    }
+
+    /// The instrument the MIDI ports read.
+    pub(crate) fn picked(&self) -> usize {
+        self.pick.load(Ordering::Relaxed)
     }
 }
 
@@ -360,6 +464,8 @@ pub struct Session {
     pub(crate) midi: Vec<input::midi::Status>,
     /// The scene's load diagnostics, in its report's order.
     pub(crate) diagnostics: Vec<(Severity, String)>,
+    /// Each instrument's label, by index: what the picker lists.
+    pub(crate) instruments: Arc<[String]>,
     /// Kept only so each port stays open until the session drops.
     _midi: Vec<input::midi::Connection>,
     /// Kept only so the stream plays until the session drops.
@@ -372,21 +478,16 @@ impl Session {
     pub fn open(path: Option<&Path>, gating: Gating, config: &Config) -> Result<Self, Error> {
         let output = output::audio::open(config.buffer.size)?;
         let started = std::time::Instant::now();
-        let scene = match path {
-            Some(path) => script::load(
-                path,
-                output.sample_rate,
-                config.custom.as_deref(),
-                config.instruments_warn,
-            )?,
-            None => script::load_default(
-                output.sample_rate,
-                config.custom.as_deref(),
-                config.instruments_warn,
-            )?,
-        };
+        let scene = script::live(
+            path,
+            output.sample_rate,
+            config.custom.as_deref(),
+            config.instruments_warn,
+        )?;
         let shown = path.map_or(Path::new(script::scenes::DEFAULT), |path| path);
         script::log::loaded(shown, started.elapsed());
+        let picked = preselected(&scene);
+        let pick = Arc::new(AtomicUsize::new(picked));
 
         let labels: Arc<[String]> = scene
             .reports
@@ -495,18 +596,21 @@ impl Session {
         for (port, mut ring) in plan.ports.iter().cloned().zip(rings) {
             let name = port.name.clone();
             let sink = move |event, read| ring.play(event, Origin::Midi { read });
-            opened.push(input::midi::open(port, sink).map(|connection| {
-                input::events::port_opened(&name);
-                connections.push(connection);
-            }));
+            opened.push(
+                input::midi::open(port, Arc::clone(&pick), sink).map(|connection| {
+                    input::events::port_opened(&name);
+                    connections.push(connection);
+                }),
+            );
         }
         let midi = plan.statuses(&opened);
+        let count = labels.len();
         midi.iter().for_each(input::events::status);
 
         Ok(Self {
             input: Input::new(
                 Model {
-                    keyboard: Keyboard::new(scene.keymap, gating),
+                    keyboard: Keyboard::new(scene.keymap, gating, picked),
                     freqs,
                     help: false,
                     asking: false,
@@ -514,9 +618,11 @@ impl Session {
                     streams: channels,
                     page: config.tui.log_rows.into(),
                     scroll: Scroll::default(),
-                    over_log: true,
+                    focus: Focus::default(),
+                    picker: Picker::new(count, picked),
                 },
                 keys,
+                pick,
             ),
             timing: Timing {
                 latency: Latency::new(config.tui.latency_window),
@@ -528,6 +634,7 @@ impl Session {
             sources: Sources::new(streams, selection),
             midi,
             diagnostics,
+            instruments: labels,
             _midi: connections,
             _stream: stream,
         })
@@ -558,6 +665,20 @@ pub(crate) struct Split<'a> {
     pub(crate) stats: &'a Stats,
     pub(crate) faults: &'a mut Faults,
     pub(crate) sources: &'a mut Sources,
+}
+
+/// The instrument the picker starts on: the keyboard's, else the first
+/// MIDI input's, else the first the scene baked.
+fn preselected(scene: &crate::spec::Scene) -> usize {
+    let midi = scene.midi.iter().flat_map(|input| &input.instruments);
+    scene
+        .keymap
+        .instruments
+        .iter()
+        .chain(midi)
+        .next()
+        .copied()
+        .unwrap_or(0)
 }
 
 /// The source `settings.lua` starts the scope on, which must be one of

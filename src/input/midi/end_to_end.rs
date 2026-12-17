@@ -39,7 +39,8 @@ fn a_virtual_port_plays_note_on_and_off() {
         .into_iter()
         .map(|port| {
             let tx = tx.clone();
-            open(port, move |event, _| tx.send(event).unwrap()).unwrap()
+            let pick = Arc::new(AtomicUsize::new(0));
+            open(port, pick, move |event, _| tx.send(event).unwrap()).unwrap()
         })
         .collect();
 

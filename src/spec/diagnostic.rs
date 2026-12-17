@@ -71,6 +71,8 @@ pub enum DiagnosticKind {
         /// the keys `default` keeps
         left: Vec<String>,
     },
+    #[error("instrument/{name}.lua is left out of the picker: {error}")]
+    LeftOut { name: String, error: String },
     /// what a scene passed to `synth.log` at this severity
     #[error("{message}")]
     Log { severity: Severity, message: String },
@@ -199,7 +201,8 @@ impl DiagnosticKind {
             Self::Instruments { .. }
             | Self::KeyboardUnconnected
             | Self::MidiUnconnected
-            | Self::KeyTaken { .. } => Category::Build,
+            | Self::KeyTaken { .. }
+            | Self::LeftOut { .. } => Category::Build,
             Self::Log { severity, .. } => Category::Log(*severity),
         }
     }

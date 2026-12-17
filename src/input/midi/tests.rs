@@ -15,16 +15,13 @@ fn named(name: &str) -> Device {
 /// The events `message` makes over `routes`.
 fn events(routes: &Routes, message: &[u8]) -> Vec<Event> {
     let mut out = Vec::new();
-    routes.events(message, |event| out.push(event));
+    routes.events(message, 0, |event| out.push(event));
     out
 }
 
-/// One input on every channel, connected to instrument 0.
+/// One input on every channel.
 fn every_channel() -> Routes {
-    Routes(vec![Route {
-        channel: None,
-        instruments: vec![0],
-    }])
+    Routes(vec![Route { channel: None }])
 }
 
 #[test]
@@ -53,36 +50,51 @@ fn a_note_off_ends_the_note() {
 #[test]
 fn a_channel_takes_only_its_own_notes() {
     let routes = Routes(vec![
-        Route {
-            channel: Some(10),
-            instruments: vec![1],
-        },
-        Route {
-            channel: Some(1),
-            instruments: vec![0],
-        },
+        Route { channel: Some(10) },
+        Route { channel: Some(1) },
     ]);
-    let on = |instrument| Event::NoteOn {
-        instrument,
+    let on = Event::NoteOn {
+        instrument: 0,
         note: 36,
         velocity: 100,
     };
-    assert_eq!(events(&routes, &[0x99, 36, 100]), vec![on(1)]);
-    assert_eq!(events(&routes, &[0x90, 36, 100]), vec![on(0)]);
+    assert_eq!(events(&routes, &[0x99, 36, 100]), vec![on]);
+    assert_eq!(events(&routes, &[0x90, 36, 100]), vec![on]);
     assert_eq!(events(&routes, &[0x92, 36, 100]), vec![]);
 }
 
 #[test]
-fn each_connected_instrument_plays_the_note() {
-    let routes = Routes(vec![Route {
-        channel: None,
-        instruments: vec![2, 0],
-    }]);
-    let off = |instrument| Event::NoteOff {
-        instrument,
-        note: 60,
-    };
-    assert_eq!(events(&routes, &[0x8F, 60, 0]), vec![off(2), off(0)]);
+fn inputs_sharing_a_channel_play_the_picked_instrument_once() {
+    let routes = Routes(vec![Route { channel: None }, Route { channel: Some(16) }]);
+    let mut out = Vec::new();
+    routes.events(&[0x8F, 60, 0], 2, |event| out.push(event));
+    assert_eq!(
+        out,
+        vec![Event::NoteOff {
+            instrument: 2,
+            note: 60
+        }]
+    );
+}
+
+#[test]
+fn reading_the_pick_and_playing_allocates_nothing() {
+    let routes = every_channel();
+    let pick = Arc::new(AtomicUsize::new(3));
+    let mut played = None;
+    let info = allocation_counter::measure(|| {
+        let instrument = pick.load(Ordering::Relaxed);
+        routes.events(&[0x90, 60, 100], instrument, |event| played = Some(event));
+    });
+    assert_eq!(info.count_total, 0);
+    assert_eq!(
+        played,
+        Some(Event::NoteOn {
+            instrument: 3,
+            note: 60,
+            velocity: 100
+        })
+    );
 }
 
 #[test]
@@ -181,14 +193,8 @@ fn inputs_on_one_device_share_one_port() {
         vec![Port {
             name: "KeyStep:KeyStep MIDI 1 20:0".to_string(),
             routes: Routes(vec![
-                Route {
-                    channel: Some(2),
-                    instruments: vec![0],
-                },
-                Route {
-                    channel: Some(10),
-                    instruments: vec![1],
-                },
+                Route { channel: Some(2) },
+                Route { channel: Some(10) },
             ]),
         }]
     );
@@ -348,7 +354,13 @@ fn played(fake: &Fake, plan: Plan) -> (Vec<Connection>, std::sync::mpsc::Receive
         .into_iter()
         .map(|port| {
             let tx = tx.clone();
-            open_on(fake, port, move |event, _| tx.send(event).unwrap()).unwrap()
+            open_on(
+                fake,
+                port,
+                Arc::new(AtomicUsize::new(0)),
+                move |event, _| tx.send(event).unwrap(),
+            )
+            .unwrap()
         })
         .collect();
     (connections, rx)

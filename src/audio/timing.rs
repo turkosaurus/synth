@@ -13,8 +13,9 @@ pub enum Origin {
     Key { read: Instant },
     /// a MIDI message that arrived at `read`
     Midi { read: Instant },
-    /// a `Fixed` note-off from the keyboard's tick, which no key caused,
-    /// so it is paired but not recorded
+    /// a `Fixed` note-off from the keyboard's tick, or a release on a
+    /// click in the picker: no key caused it, so it is paired but not
+    /// recorded
     Release,
 }
 

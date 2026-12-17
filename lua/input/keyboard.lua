@@ -168,6 +168,7 @@ end
 ---@field page_down? string[] scroll it down a page; may be empty
 ---@field scroll_top? string[] scroll it to its oldest line; may be empty
 ---@field scroll_end? string[] scroll it to its newest line, following again; may be empty
+---@field pick? string[] play the instrument under the picker's cursor; may be empty
 ---@field quit? string[] quit after a y/n prompt
 ---@field quit_now? string[] quit without asking
 ---@field gate? number ms; note length when key release is unreported
@@ -192,14 +193,16 @@ defaults = {
 	-- layout: keyboard/qwerty.lua when none is given
 	stop = { "escape" }, -- silence everything; must not be empty
 	scope = { "tab" }, -- move the scope to the next channel, mix, or stream; may be empty
-	-- the scroll keys act on the window under the pointer, for now the log,
-	-- which has focus from the start; elsewhere they do nothing; each may be empty
+	-- the scroll keys act on the window under the pointer: the log, which
+	-- has focus from the start, or the instrument picker, whose cursor they
+	-- move; elsewhere they do nothing; each may be empty
 	scroll_up = { "up" }, -- a line
 	scroll_down = { "down" }, -- a line
 	page_up = { "pageup" },
 	page_down = { "pagedown" },
 	scroll_top = { "home" }, -- the oldest line
 	scroll_end = { "end" }, -- the newest line, following again
+	pick = { "enter" }, -- with the pointer over the picker: play the instrument under its cursor
 	-- either may be empty, not both; "ctrl-c" names a key pressed with ctrl
 	quit = { "ctrl-q" }, -- quit after a y/n prompt
 	quit_now = { "ctrl-c", "ctrl-d" }, -- quit without asking

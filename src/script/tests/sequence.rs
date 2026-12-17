@@ -192,7 +192,7 @@ fn an_instrument_from_the_home_folder_is_labelled_by_its_file() {
 #[test]
 fn a_scene_playing_many_instruments_warns() {
     let source = case("a_scene_playing_many_instruments_warns");
-    let load = |most| load_in(&source, "test", 48000, None, None, most).unwrap();
+    let load = |most| load_in(&source, "test", 48000, None, None, most, false).unwrap();
     assert!(load(3).clean());
     let scene = load(2);
     assert_eq!(scene.diagnostics.len(), 1);

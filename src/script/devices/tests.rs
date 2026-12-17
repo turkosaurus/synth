@@ -54,7 +54,8 @@ fn a_written_file_loads_as_the_device_it_names() {
     capture(&dir, &names(&["Arturia KeyStep 32", name])).unwrap();
     let source = case("a_written_file_loads_as_the_device_it_names");
     let warn = super::super::config_defaults().instruments_warn;
-    let scene = super::super::load_in(&source, "song.lua", 48000, None, Some(&dir), warn).unwrap();
+    let scene =
+        super::super::load_in(&source, "song.lua", 48000, None, Some(&dir), warn, false).unwrap();
     let devices: Vec<&Device> = scene.midi.iter().map(|source| &source.device).collect();
     assert_eq!(
         devices,

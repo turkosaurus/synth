@@ -24,6 +24,8 @@ struct KeyboardConfig {
     scroll_top: Vec<String>,
     #[serde(default)]
     scroll_end: Vec<String>,
+    #[serde(default)]
+    pick: Vec<String>,
     quit: Vec<String>,
     quit_now: Vec<String>,
     // ms, implied rather than spelled in the Lua name
@@ -101,6 +103,7 @@ pub(super) fn keymap(
         ("page_down", bindings(config.page_down, "page_down")?),
         ("scroll_top", bindings(config.scroll_top, "scroll_top")?),
         ("scroll_end", bindings(config.scroll_end, "scroll_end")?),
+        ("pick", bindings(config.pick, "pick")?),
         ("quit", bindings(config.quit, "quit")?),
         ("quit_now", bindings(config.quit_now, "quit_now")?),
         (
@@ -119,7 +122,7 @@ pub(super) fn keymap(
         warning.at = super::structure::made_at(table)?;
         warnings.push(warning);
     }
-    let [(_, stop), (_, scope), (_, scroll_up), (_, scroll_down), (_, page_up), (_, page_down), (_, scroll_top), (_, scroll_end), (_, quit), (_, quit_now), (_, octave_up), (_, octave_down), (_, help)] =
+    let [(_, stop), (_, scope), (_, scroll_up), (_, scroll_down), (_, page_up), (_, page_down), (_, scroll_top), (_, scroll_end), (_, pick), (_, quit), (_, quit_now), (_, octave_up), (_, octave_down), (_, help)] =
         controls;
 
     // a live instrument with no way to silence a stuck note is a trap, and
@@ -146,6 +149,7 @@ pub(super) fn keymap(
         ("page_down", &page_down),
         ("scroll_top", &scroll_top),
         ("scroll_end", &scroll_end),
+        ("pick", &pick),
         ("layout.help", &help),
         ("quit", &quit),
         ("quit_now", &quit_now),
@@ -179,6 +183,7 @@ pub(super) fn keymap(
         page_down,
         scroll_top,
         scroll_end,
+        pick,
         help,
         quit,
         quit_now,

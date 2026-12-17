@@ -9,6 +9,7 @@ mod errors;
 mod filters;
 mod fixtures;
 mod keyboard;
+mod live;
 mod loader;
 mod logging;
 mod modules;

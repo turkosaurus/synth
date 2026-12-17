@@ -4,7 +4,7 @@
 -- its path: `tui.source` is synth.ConfigTuiSource. A setting with
 -- `code = true` holds its default as Lua source, for a function.
 return {
-	{ "version", "0.34.0", "string", "the release that last changed this file" },
+	{ "version", "0.37.0", "string", "the release that last changed this file" },
 	{
 		"buffer",
 		{

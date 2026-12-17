@@ -325,6 +325,7 @@ pub(super) const KEYBOARD: Schema = Schema {
         optional(field::PAGE_DOWN, Ty::Table, Bound::Any),
         optional(field::SCROLL_TOP, Ty::Table, Bound::Any),
         optional(field::SCROLL_END, Ty::Table, Bound::Any),
+        optional(field::PICK, Ty::Table, Bound::Any),
         // at least one of them is checked by keymap
         field(field::QUIT, Ty::Table, Bound::Any),
         field(field::QUIT_NOW, Ty::Table, Bound::Any),

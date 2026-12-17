@@ -71,6 +71,8 @@ pub(crate) enum Move {
 pub(crate) struct Keyboard {
     keymap: Keymap,
     gating: Gating,
+    /// the one instrument every key plays
+    instrument: usize,
     octave: i32,
     /// The note each held key started. Recomputing it on release would use
     /// whatever octave is current by then, which orphans the note if the
@@ -91,12 +93,13 @@ pub(crate) struct Keyboard {
 impl Keyboard {
     /// Sized up front: a map holds at most one entry per note key in the
     /// keymap, or one per pitch up to [`PITCHES`], so playing never grows one.
-    pub(crate) fn new(keymap: Keymap, gating: Gating) -> Self {
+    pub(crate) fn new(keymap: Keymap, gating: Gating, instrument: usize) -> Self {
         let keys = keymap.notes.len();
         Self {
             octave: keymap.octave,
             keymap,
             gating,
+            instrument,
             held: HashMap::with_capacity(keys),
             sounding: None,
             release_at: HashMap::with_capacity(PITCHES),
@@ -166,6 +169,23 @@ impl Keyboard {
         .find_map(|(keys, by)| stroke.bound(keys).then_some(by))
     }
 
+    /// Whether `stroke` is a press of `pick`.
+    pub(crate) fn picks(&self, stroke: Stroke) -> bool {
+        stroke.kind == Kind::Press && stroke.bound(&self.keymap.pick)
+    }
+
+    /// Play `instrument` from now on, releasing what the last one holds:
+    /// its note-offs would otherwise reach the new one.
+    pub(crate) fn pick(&mut self, instrument: usize, out: &mut Vec<Event>) {
+        if instrument == self.instrument {
+            return;
+        }
+        out.push(Event::AllNotesOff {
+            instrument: self.instrument,
+        });
+        self.instrument = instrument;
+    }
+
     /// Read `stroke`, appending any note events it causes to `out`.
     pub(crate) fn handle(&mut self, stroke: Stroke, out: &mut Vec<Event>) -> Outcome {
         match stroke.kind {
@@ -230,13 +250,11 @@ impl Keyboard {
         self.last_key = Some(ch);
         self.held.insert(ch, note);
         self.sounding = Some(note);
-        for &instrument in &self.keymap.instruments {
-            out.push(Event::NoteOn {
-                instrument,
-                note,
-                velocity: self.keymap.velocity,
-            });
-        }
+        out.push(Event::NoteOn {
+            instrument: self.instrument,
+            note,
+            velocity: self.keymap.velocity,
+        });
 
         // a retrigger replaces its pitch's deadline rather than adding one
         if let Gating::Fixed = self.gating {
@@ -288,9 +306,9 @@ impl Keyboard {
         self.sounding = None;
         self.release_at.clear();
         self.pressed_at.clear();
-        for &instrument in &self.keymap.instruments {
-            out.push(Event::AllNotesOff { instrument });
-        }
+        out.push(Event::AllNotesOff {
+            instrument: self.instrument,
+        });
     }
 
     /// A press of `stop`: All Notes Off at once, and All Sound Off as well
@@ -302,9 +320,9 @@ impl Keyboard {
             .stopped_at
             .is_some_and(|last| now - last < self.keymap.doubletap)
         {
-            for &instrument in &self.keymap.instruments {
-                out.push(Event::AllSoundOff { instrument });
-            }
+            out.push(Event::AllSoundOff {
+                instrument: self.instrument,
+            });
         }
         self.stopped_at = Some(now);
     }
@@ -317,9 +335,10 @@ impl Keyboard {
         if self.sounding == Some(note) {
             self.sounding = None;
         }
-        for &instrument in &self.keymap.instruments {
-            out.push(Event::NoteOff { instrument, note });
-        }
+        out.push(Event::NoteOff {
+            instrument: self.instrument,
+            note,
+        });
     }
 }
 

@@ -62,7 +62,7 @@ fn structure_records_every_constructed_table_by_path() {
 #[test]
 fn the_default_scene_loads_clean() {
     // what `synth tui` plays with no file; nothing else exercises it
-    let scene = load_default(48000, None, warn()).unwrap();
+    let scene = live(None, 48000, None, warn()).unwrap();
     assert!(scene.clean(), "default.lua raised warnings");
     assert_eq!(scene.structure[0].kind, "scene");
     // plays from any controller plugged in

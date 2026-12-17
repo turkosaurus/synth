@@ -1,6 +1,6 @@
 # input
 
-Key presses to note events, one for each instrument the scene's keyboard is connected to (`keymap.instruments`). A layout is Lua's, checked into a `Keymap` by [`script/keymap.rs`](../script/keymap.rs); this module reads keys against it, translated by the view from its own library, and hands each `Event` back to the session, which pushes it into the ring the audio callback reads.
+Key presses to note events on the instrument the TUI's picker has picked; every input, MIDI too, plays that one. A layout is Lua's, checked into a `Keymap` by [`script/keymap.rs`](../script/keymap.rs); this module reads keys against it, translated by the view from its own library, and hands each `Event` back to the session, which pushes it into the ring the audio callback reads.
 
 Keys are read on their own thread, never between redraws: the TUI lends the session's `Input` (model and ring producer) to an input thread that pushes each `Event` as soon as its key is read, and sends the draw loop a copied `Glance` of what changed. Each MIDI device's callback thread owns its own ring the same way, so no input waits on another.
 
@@ -32,6 +32,10 @@ How a note ends depends on whether the terminal reports key release. `synth doct
 | --- | --- | --- |
 | `Held` | release reported: Windows, or a terminal with the kitty keyboard protocol | on release |
 | `Fixed` | no release reported | after `gate` ms; a press within `autorepeat_threshold` ms of the key's last press is OS autorepeat and ignored, so a held key sounds once, then once more at the OS repeat delay |
+
+## picker
+
+`synth tui` bakes the scene's instruments and every file in `instrument/` at launch, and lists them in the picker. It starts on the keyboard's instrument, else the first MIDI input's. With the pointer over the picker, the scroll keys move its cursor and `pick` (`enter`) plays the one under it; a click picks too. The last instrument's notes release. MIDI ports read the pick from an atomic index, without locking.
 
 ## midi
 

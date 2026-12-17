@@ -20,6 +20,7 @@ fn keyboard(gating: Gating, gate: Duration) -> (Keyboard, Vec<Event>) {
         page_down: vec![Key::PageDown],
         scroll_top: vec![Key::Home],
         scroll_end: vec![Key::End],
+        pick: vec![Key::Enter],
         help: vec![],
         quit: vec![],
         quit_now: vec![Key::Ctrl('c')],
@@ -32,7 +33,7 @@ fn keyboard(gating: Gating, gate: Duration) -> (Keyboard, Vec<Event>) {
         octave_high: 4,
         instruments: vec![INSTRUMENT],
     };
-    (Keyboard::new(keymap, gating), Vec::new())
+    (Keyboard::new(keymap, gating, INSTRUMENT), Vec::new())
 }
 
 fn stroke(key: Key, kind: Kind) -> Stroke {
@@ -158,12 +159,13 @@ fn panic_releases_everything_once() {
 }
 
 #[test]
-fn every_connected_instrument_plays_each_key() {
+fn a_pick_releases_the_last_instrument_and_keys_play_the_new_one() {
     let (mut keyboard, mut out) = keyboard(Gating::Held, Duration::ZERO);
-    keyboard.keymap.instruments = vec![0, 2];
     press(&mut keyboard, &mut out, Key::Char('a'));
+    keyboard.pick(2, &mut out);
+    keyboard.pick(2, &mut out);
     release(&mut keyboard, &mut out, Key::Char('a'));
-    press(&mut keyboard, &mut out, Key::Backspace);
+    press(&mut keyboard, &mut out, Key::Char('s'));
     assert_eq!(
         drain(&mut out),
         vec![
@@ -172,33 +174,26 @@ fn every_connected_instrument_plays_each_key() {
                 note: 60,
                 velocity: 100
             },
+            Event::AllNotesOff { instrument: 0 },
+            Event::NoteOff {
+                instrument: 2,
+                note: 60
+            },
             Event::NoteOn {
                 instrument: 2,
-                note: 60,
+                note: 62,
                 velocity: 100
             },
-            Event::NoteOff {
-                instrument: 0,
-                note: 60
-            },
-            Event::NoteOff {
-                instrument: 2,
-                note: 60
-            },
-            Event::AllNotesOff { instrument: 0 },
-            Event::AllNotesOff { instrument: 2 },
         ]
     );
 }
 
 #[test]
-fn a_keyboard_connected_to_nothing_plays_nothing() {
-    let (mut keyboard, mut out) = keyboard(Gating::Held, Duration::ZERO);
-    keyboard.keymap.instruments.clear();
-    press(&mut keyboard, &mut out, Key::Char('a'));
-    release(&mut keyboard, &mut out, Key::Char('a'));
-    press(&mut keyboard, &mut out, Key::Backspace);
-    assert!(drain(&mut out).is_empty());
+fn the_pick_key_is_read_only_as_a_press() {
+    let (keyboard, _) = keyboard(Gating::Held, Duration::ZERO);
+    assert!(keyboard.picks(stroke(Key::Enter, Kind::Press)));
+    assert!(!keyboard.picks(stroke(Key::Enter, Kind::Release)));
+    assert!(!keyboard.picks(stroke(Key::Char('a'), Kind::Press)));
 }
 
 const NOTES_OFF: Event = Event::AllNotesOff {
